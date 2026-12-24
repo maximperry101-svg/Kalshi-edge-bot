@@ -1,2 +1,7 @@
+[build]
+builder = "RAILPACK"
+
 [deploy]
-startCommand = startCommand =startCommand = "python -u \"$(ls bot[0-9]*.py | sort -V | tail -1)\""  = "ON_FAILURE"
+startCommand = 'python -u "$(ls bot[0-9]*.py | sort -V | tail -1)"'
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
