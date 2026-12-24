@@ -1,3 +1,3 @@
 [deploy]
-startCommand = "python -u bot.py"
+startCommand = startCommand = "python -u \"$(ls bot[0-9]*.py | sort -V | tail -1)\""
 restartPolicyType = "ON_FAILURE"
