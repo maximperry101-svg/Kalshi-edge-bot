@@ -2,6 +2,7 @@ import os, time, math, sqlite3, statistics, json, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import datetime, timezone
 import requests
+import opening
 from contextlib import closing
 from pathlib import Path
 from paper_lab import (BASE_CAL, BASE_WEIGHTS, MIN_SETTLED, Confirmation, candidate,
@@ -106,22 +107,28 @@ def status():
                 "settled":r[0],"wins":r[1],"open_bets":o[0],"at_risk":o[1],
                 "weights":W.copy(),"calibration":CAL,"last_tick":LAST.copy(),"recent_bets":bets,
                 "learning":{"settled":TRAINED_N,"minimum":MIN_SETTLED,"method":"fixed_prior"},
-                "comparison":trial}
+                "comparison":trial, "opening":opening.SNAPSHOT}
 
 
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def do_GET(self):
+        content_type = "application/json"
         try:
-            payload = dict(REPORT) if WATCH_URL else status()
-            body = json.dumps(payload, indent=2, allow_nan=False).encode()
+            path = self.path.partition("?")[0].rstrip("/")
+            if not WATCH_URL and path == "/opening":
+                body = Path(__file__).with_name("opening.html").read_bytes()
+                content_type = "text/html; charset=utf-8"
+            else:
+                payload = dict(REPORT) if WATCH_URL else status()
+                body = json.dumps(payload, indent=2, allow_nan=False).encode()
             code = 200
         except Exception as exc:
             print("Status error:", type(exc).__name__, flush=True)
             body = b'{"error":"Status unavailable"}'
             code = 503
         self.send_response(code)
-        self.send_header("Content-Type","application/json")
+        self.send_header("Content-Type",content_type)
         self.send_header("Access-Control-Allow-Origin","*")
         self.send_header("Cache-Control","no-store")
         self.send_header("Content-Length",str(len(body)))
@@ -131,6 +138,10 @@ class H(BaseHTTPRequestHandler):
 
 def serve():
     port=int(os.getenv("PORT","8080"))
+    if MODE == "paper" and not WATCH_URL:
+        threading.Thread(target=opening.run, args=(DB+".opening.sqlite3",),
+                         name="opening-study",daemon=True).start()
+        print("OPENING independent paper study at /opening", flush=True)
     print(f"STATUS LINK listening on port {port} path /status",flush=True)
     HTTPServer(("0.0.0.0",port),H).serve_forever()
 
@@ -153,6 +164,11 @@ def observe_once():
         state="current" if -3<=age<=15 else "waiting" if tick.get("secs_left",0)<=age else "stale"
         REPORT={"role":"observer","mode":"paper","state":state,"tick":tick["time"],
                 "settled":d["settled"],"comparison":d["comparison"]}
+        if d.get("opening"):
+            summary = {key:d["opening"].get(key) for key in
+                       ("state","market","updated","trades","settled","pnl","at_risk")}
+            REPORT["opening"] = summary
+            print(f"REVIEW only | opening={summary}",flush=True)
         print(f"REVIEW only | feed={state} settled={d['settled']} trial={d['comparison']}",flush=True)
     except Exception as exc:
         REPORT={"role":"observer","mode":"paper","state":"unavailable"}

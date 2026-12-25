@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c121a">
+<title>Opening leader · Kalshi Edge</title>
+<style>
+:root{color-scheme:dark;--bg:#0c121a;--panel:#131e2a;--stroke:#293745;--soft:#a4b6c9;--mint:#76edc5;--gold:#ffcb80;--red:#ff999c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f6f8fb;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(680px,100%);margin:auto;padding:20px 16px 48px}
+header,.row,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px}header{font-weight:650;margin-bottom:25px}
+.brand{display:flex;align-items:center;gap:9px}.badge{font-size:11px;font-weight:700;letter-spacing:1.2px;color:var(--mint);text-transform:uppercase;border:1px solid #31564d;border-radius:30px;padding:5px 10px}
+h1,h2,p{margin:0}h1{font-size:clamp(28px,6vw,36px);line-height:1.15;letter-spacing:-.9px}h2{font-size:17px;letter-spacing:-.3px}p{margin:6px 0;font-size:14px;color:var(--soft)}section,details{background:var(--panel);border:1px solid var(--stroke);border-radius:18px;padding:17px;margin:14px 0}small,.small{display:block;color:var(--soft);font-size:12px}.hero{background:linear-gradient(130deg,#132c30,#131e2a 72%);border-color:#294442}
+#net{font-size:clamp(31px,7vw,42px);letter-spacing:-1.2px;font-weight:650;line-height:1.35}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;border-top:1px solid var(--stroke);margin-top:15px;padding-top:14px}
+strong{font-size:17px;font-weight:650}.good{color:var(--mint)}.bad{color:var(--red)}.warm{color:var(--gold)}
+#message{font-size:16px;font-weight:550;margin-top:6px}#market{margin-top:4px;overflow-wrap:anywhere}
+.bar{margin-top:12px;gap:6px;font-size:14px}.bar>span{color:var(--soft)}.track{height:5px;margin-top:6px;border-radius:6px;background:#283744;overflow:hidden}.track i{display:block;height:100%;background:var(--mint);width:0}.track+.bar+.track i{background:#91aefd}
+.item{padding:13px 0;border-bottom:1px solid var(--stroke)}.item:last-child{padding-bottom:0;border-bottom:0}.item b{font-size:14px}.item .small{margin-top:3px}
+summary{cursor:pointer;font-weight:600}details p{margin:12px 0 2px}a{color:var(--mint)}footer{text-align:center;color:var(--soft);font-size:12px}button{color:#d6e9fc;background:transparent;border:1px solid #384a5b;border-radius:10px;font:inherit;font-size:13px;padding:10px 14px;cursor:pointer}
+#feed{max-width:70%;font-size:12px}.value{font-weight:600}#last{padding-left:4px;margin-top:9px}
+@media(max-width:390px){section,details{padding:14px}strong{font-size:15px}main{padding:18px 12px 36px}.grid small{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+<header><span class="brand"><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#76edc5"/><path d="M5 18L11 12L15 16L22 8M16 8H22V14" stroke="#10262a" stroke-width="2.7" stroke-linejoin="round" fill="none"/></svg>Kalshi Edge</span><span class="badge">Paper only</span></header>
+<h1>Opening leader</h1>
+<p>Bitcoin · 15-minute markets · KXBTC15M</p>
+<section class="hero">
+<small>Realized profit after fees</small>
+<div id="net">—</div>
+<div class="grid">
+<div><small>Wins / settled</small><strong id="wins">—</strong></div>
+<div><small>Fees paid</small><strong id="fees">—</strong></div>
+<div><small>Open risk</small><strong id="risk">—</strong></div>
+</div>
+</section>
+<section>
+<div class="row"><h2>Market watch</h2><span class="small" id="period"></span></div>
+<div id="message" aria-live="polite">Connecting to Edge…</div>
+<small id="market"></small>
+<p id="timing"></p>
+<div class="row"><span class="warm" id="feed">Waiting for a reading</span><button id="refresh" type="button">Refresh</button></div>
+</section>
+<section>
+<h2>Is it covering costs?</h2>
+<div class="bar"><span>Win rate</span><b id="actual">—</b></div><div class="track"><i id="a"></i></div>
+<div class="bar"><span>Break-even rate with fees</span><b id="required">—</b></div><div class="track"><i id="b"></i></div>
+<p id="average">Waiting for the first settlement.</p>
+</section>
+<section><h2>Recent windows</h2><div id="items"><p>Waiting for market data.</p></div></section>
+<details><summary>How this test works</summary>
+<p>During the first two minutes, Edge checks the higher of the YES and NO asking prices. If it costs 50–58¢ and a full contract is available, Edge checks the order book again for one immediate simulated purchase. A tie or a failed check produces no fill.</p>
+<p>One attempt per market. Entries must be at least 15 minutes apart. Edge holds to Kalshi’s finalized YES or NO result. Quotes are periodic snapshots, so a simulated fill may differ from an actual trade.</p>
+<p>Estimated taker fees use the standard 7% × price × (1 − price) formula for one contract, rounded up to $0.0001. The $20 paper loss limit includes fees and open risk. A high win rate alone does not show a profit.</p>
+<p><a href="https://www.botforkalshi.com/blog/kalshi-bitcoin-bot" rel="noreferrer">Read the example rule</a></p>
+</details>
+<details><summary>Other Edge paper results</summary><p id="original"></p><p id="trial"></p><p>Each test keeps its own history. Their results overlap and should stay separate.</p></details>
+<footer>Simulation only · No real orders<br>Times shown in your device’s time zone</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), put=(id,t)=>el(id).textContent=t;
+const dollars=(v,sign=false,digits=4)=>v==null?'—':(v<0?'−':v>0&&sign?'+':'')+'$'+Math.abs(v).toFixed(digits);
+const pct=v=>v==null?'—':(100*v).toFixed(2)+'%';
+const local=(n,date=false)=>new Date(n*1000).toLocaleString(undefined,{...(date?{month:'short',day:'numeric'}:{}),hour:'numeric',minute:'2-digit'});
+const color=v=>v>0?'good':v<0?'bad':'';
+function node(tag,cls,content){const n=document.createElement(tag);n.className=cls;n.textContent=content;return n}
+function draw(d){
+ const s=d.opening, t=Date.now()/1000;
+ put('original','Original Edge · '+d.wins+'/'+d.settled+' wins · '+dollars(d.pnl,true,2));
+ const c=d.comparison.confirmed;
+ put('trial','Confirmation · '+c.wins+'/'+c.settled+' wins · '+dollars(c.pnl,true,2));
+ if(!s||s.mode!=='paper'||!s.recent)throw Error('Unavailable');
+ put('net',dollars(s.pnl,true));el('net').className=color(s.pnl);
+ put('wins',s.wins+' / '+s.settled);put('fees',dollars(s.fees));put('risk',dollars(s.at_risk));
+ const stale=s.state!=='running'||Math.abs(t-s.updated)>65;
+ const current=s.recent.find(r=>r.ticker===s.market);
+ put('feed',(stale?'Last reading · ':'Updated · ')+local(s.updated));el('feed').className=stale?'warm':'good';
+ put('period',current?local(current.opens)+' – '+local(current.closes):'');
+ put('message',stale?'Waiting for fresh data':s.guard==='Loss limit'?'Paused at loss limit':s.message);
+ put('market',s.market||'');
+ let timing='';
+ if(!stale&&current){
+  if(current.state==='open')timing=current.side.toUpperCase()+' at '+Math.round(current.price*100)+'¢. Waiting for the final result.';
+  else if(current.state==='watching')timing='Entry window ends at '+local(current.opens+120)+'.';
+  else timing='Next market opens at '+local(current.closes)+'.';
+  if(s.next_eligible>t&&s.next_eligible>current.closes)timing+=' Cooldown ends at '+local(s.next_eligible)+'.';
+ }
+ put('timing',timing);
+ put('actual',pct(s.win_rate));put('required',pct(s.break_even));
+ el('a').style.width=(s.win_rate||0)*100+'%';el('b').style.width=(s.break_even||0)*100+'%';
+ put('average',s.settled?'Average entry price implied a '+pct(s.mean_price)+' chance of winning before fees.':'Waiting for the first settlement.');
+ const list=el('items');list.replaceChildren();
+ if(!s.recent.length)list.append(node('p','','Waiting for the next market.'));
+ for(const r of s.recent.slice(0,8)){
+  const item=node('div','item',''),row=node('div','row','');
+  const label=r.net!=null?dollars(r.net,true):({open:'Open',skipped:'Skipped',unfilled:'No fill',watching:'Watching'}[r.state]||r.state);
+  row.append(node('b','',local(r.opens,true)),node('b',color(r.net),label));
+  let line=r.reason;
+  if(r.filled)line=r.side.toUpperCase()+' at '+Math.round(r.price*100)+'¢ · Fee '+dollars(r.fee)+(r.result?' · Result '+r.result.toUpperCase():'');
+  item.append(row,node('div','small',line));list.append(item);
+ }
+}
+let busy=false;
+async function load(){
+ if(busy)return;busy=true;
+ try{const res=await fetch('/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)throw Error();draw(await res.json())}
+ catch(e){put('message','Waiting for Edge');put('feed','Offline · Showing last available data');el('feed').className='warm';put('timing','')}
+ finally{busy=false}
+}
+el('refresh').onclick=load;document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});load();setInterval(()=>{if(!document.hidden)load()},10000);
+</script>
+</body>
+</html>
