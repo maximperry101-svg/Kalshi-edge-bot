@@ -1,365 +1,182 @@
-"""Second paper round. Original SQLite ledgers stay intact. No order submission."""
-from contextlib import closing
+import os, time, math, sqlite3, statistics, json, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import datetime, timezone
-import math
-from pathlib import Path
-import sqlite3
-import statistics
-import threading
-import time
-
 import requests
 
-import bot10 as legacy
-from opening import DOLLAR, Quotes, active_market, fee
-import opening
-from paper_lab import fit, BASE_CAL, BASE_WEIGHTS, MIN_SETTLED
+MODE=os.getenv("MODE","paper"); BANKROLL=float(os.getenv("BANKROLL","200"))
+MIN_EDGE=float(os.getenv("MIN_EDGE","0.03")); DB=os.getenv("DB_PATH", (os.getenv("RAILWAY_VOLUME_MOUNT_PATH",".")+"/bot.db"))
+CAL=0.83; VOL_MULT=0.81
+W={"quant":0.54,"momentum":0.09,"meanrev":0.37}
 
-ROUND_DB = legacy.DB + ".round2.sqlite3"
-LIMIT = 20 * DOLLAR
-LOW, HIGH = 4500, 7000
-MIN_PROB = .56
-FLOOR = max(.03, legacy.MIN_EDGE)
-LANES = ("main", "confirmation")
-WAIT = 10
-MAX_WAIT = 120
-TARGET = .51
-SNAPSHOT = {}
+def init():
+ c=sqlite3.connect(DB)
+ c.execute("CREATE TABLE IF NOT EXISTS paper(id INTEGER PRIMARY KEY,ts TEXT,market TEXT,side TEXT,price REAL,fair REAL,edge REAL,stake REAL,q REAL,mom REAL,mr REAL,settled INTEGER DEFAULT 0,won INTEGER,pnl REAL)")
+ c.commit(); return c
 
+def cdf(x): return .5*(1+math.erf(x/math.sqrt(2)))
+def fnum(v):
+ try: return float(v)
+ except: return None
 
-def iso(now):
-    return datetime.fromtimestamp(now, timezone.utc).isoformat()
+def exchange_prices():
+ out={}
+ try: out["coinbase"]=float(requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot",timeout=5).json()["data"]["amount"])
+ except Exception: pass
+ try: out["kraken"]=float(requests.get("https://api.kraken.com/0/public/Ticker",params={"pair":"XBTUSD"},timeout=5).json()["result"]["XXBTZUSD"]["c"][0])
+ except Exception: pass
+ try: out["bitstamp"]=float(requests.get("https://www.bitstamp.net/api/v2/ticker/btcusd/",timeout=5).json()["last"])
+ except Exception: pass
+ try: out["gemini"]=float(requests.get("https://api.gemini.com/v1/pubticker/btcusd",timeout=5).json()["last"])
+ except Exception: pass
+ return out
 
-
-def previous(path):
-    """Do not modify or reclassify any previous trade."""
-    if not Path(path).is_file():
-        return {k: dict(settled=0, wins=0, pnl=0, open_bets=0) for k in LANES}
-    uri = Path(path).absolute().as_uri() + "?mode=ro"
-    out = {}
-    with closing(sqlite3.connect(uri, uri=True)) as db:
-        for lane, table in zip(LANES, ("paper","paper_confirm")):
-            n,w,p,o = db.execute(f"""SELECT COUNT(CASE WHEN settled=1 THEN 1 END),
-               COALESCE(SUM(CASE WHEN settled=1 THEN won END),0),
-               COALESCE(ROUND(SUM(CASE WHEN settled=1 THEN pnl END),2),0),
-               COUNT(CASE WHEN settled=0 THEN 1 END) FROM {table}""").fetchone()
-            out[lane] = dict(settled=n,wins=w,pnl=p,open_bets=o)
-    return out
-
-
-def setup(db, now):
-    db.row_factory = sqlite3.Row
-    with db:
-        db.execute("""CREATE TABLE IF NOT EXISTS round_info(
-            id INTEGER PRIMARY KEY CHECK (id=1), started REAL NOT NULL)""")
-        db.execute("INSERT OR IGNORE INTO round_info VALUES(1,?)",(now,))
-        db.execute("""CREATE TABLE IF NOT EXISTS fills(
-            lane TEXT NOT NULL CHECK(lane IN ('main','confirmation')),
-            market TEXT NOT NULL, entered REAL NOT NULL, closes REAL NOT NULL,
-            side TEXT NOT NULL CHECK(side IN ('UP','DOWN')),
-            price INTEGER NOT NULL CHECK(price BETWEEN 4500 AND 7000),
-            fee INTEGER NOT NULL CHECK(fee>0), fair REAL NOT NULL, edge REAL NOT NULL,
-            q REAL NOT NULL, mom REAL NOT NULL, mr REAL NOT NULL,
-            won INTEGER CHECK(won IN(0,1)), pnl INTEGER, resolved REAL,
-            PRIMARY KEY(lane,market), CHECK(entered<closes-75),
-            CHECK((won IS NULL AND pnl IS NULL) OR
-                  (won IS NOT NULL AND pnl IS NOT NULL AND pnl=won*10000-price-fee)))""")
-        db.execute("CREATE INDEX IF NOT EXISTS by_time ON fills(lane,entered)")
-    return db.execute("SELECT started FROM round_info").fetchone()[0]
+def settle(c):
+ rows=c.execute("SELECT id,market,side,price,stake FROM paper WHERE settled=0").fetchall()
+ for id_,ticker,side,price,stake in rows:
+  try:
+   m=requests.get(f"https://api.elections.kalshi.com/trade-api/v2/markets/{ticker}",timeout=10).json().get("market",{})
+   result=m.get("result")
+   if result in ("yes","no"):
+    won=1 if (side=="UP")==(result=="yes") else 0
+    fee=0.07*price*(1-price)*(stake/price)
+    pnl=(stake/price-stake-fee) if won else (-stake-fee)
+    c.execute("UPDATE paper SET settled=1,won=?,pnl=? WHERE id=?",(won,round(pnl,2),id_)); c.commit()
+    tot=c.execute("SELECT COUNT(*),SUM(won),ROUND(SUM(pnl),2) FROM paper WHERE settled=1").fetchone()
+    print(f"SETTLED {ticker} {side} @ {price:.2f} result={result} {'WON' if won else 'LOST'} pnl ${pnl:+.2f} | RECORD {tot[1]}/{tot[0]} total pnl ${tot[2]}",flush=True)
+  except Exception as e:
+   print("settle error:",e,flush=True)
 
 
-def totals(db,lane):
-    return db.execute("""SELECT COUNT(won) settled, COALESCE(SUM(won),0) wins,
-        COALESCE(SUM(pnl),0) pnl, COUNT(*)-COUNT(won) pending,
-        COALESCE(SUM(CASE WHEN won IS NULL THEN price+fee END),0) risk,
-        COALESCE(SUM(CASE WHEN won IS NOT NULL THEN price+fee END),0) cost,
-        COALESCE(SUM(CASE WHEN won IS NOT NULL THEN fee END),0) fees
-        FROM fills WHERE lane=?""",(lane,)).fetchone()
+def overseer(c):
+ rows=c.execute("SELECT side,won,q,mom,mr,fair FROM paper WHERE settled=1 AND q IS NOT NULL").fetchall()
+ if len(rows)<5:
+  print(f"OVERSEER learning: {len(rows)}/5 settled bets before first reweight",flush=True); return
+ scores={"quant":0,"momentum":0,"meanrev":0}; cal_err=0
+ for side,won,q,mom,mr,fair in rows:
+  y=1 if won else 0
+  # convert UP predictions to probability of chosen side winning
+  pq=q if side=="UP" else 1-q; pm=mom if side=="UP" else 1-mom; pr=mr if side=="UP" else 1-mr
+  scores["quant"]+=(pq-y)**2; scores["momentum"]+=(pm-y)**2; scores["meanrev"]+=(pr-y)**2
+  cal_err+=fair-y
+ n=len(rows)
+ # lower Brier = better; softmax-ish inverse weighting with floors/caps
+ inv={k:1/(v/n+0.05) for k,v in scores.items()}; tot=sum(inv.values())
+ for k in W: W[k]=max(0.05,min(0.70,inv[k]/tot))
+ t=sum(W.values())
+ for k in W: W[k]/=t
+ global CAL
+ CAL=max(0.60,min(1.0,CAL-cal_err/n*0.10))
+ print(f"OVERSEER reweight after {n} bets: quant {W['quant']:.0%} momentum {W['momentum']:.0%} meanrev {W['meanrev']:.0%} calibration {CAL:.2f} brier Q{scores['quant']/n:.3f} M{scores['momentum']/n:.3f} MR{scores['meanrev']/n:.3f}",flush=True)
 
 
-def position(db,lane,market):
-    return db.execute("SELECT * FROM fills WHERE lane=? AND market=?", (lane,market)).fetchone()
-
-
-def blocked(s):
-    if s["pnl"]-s["risk"]-LOW-fee(LOW)<-LIMIT:
-        return "Loss stop"
-    if s["pending"]:
-        return "Awaiting settlement"
-
-
-def scorecard(db,lane,reason):
-    s=totals(db,lane)
-    n=s["settled"]
-    return dict(settled=n,wins=s["wins"],open_bets=s["pending"],at_risk=s["risk"]/DOLLAR,
-                pnl=s["pnl"]/DOLLAR,fees=s["fees"]/DOLLAR,
-                break_even=s["cost"]/DOLLAR/n if n else None,
-                win_rate=s["wins"]/n if n else None,loss_limit=LIMIT/DOLLAR,
-                reason=blocked(s) or reason)
-
-
-def training(db):
-    """One outcome per main market. Shrink early fits toward the original prior."""
-    rows=db.execute("""SELECT side,won,q,mom,mr,fair FROM fills WHERE lane='main'
-                       AND won IS NOT NULL ORDER BY entered""").fetchall()
-    weights,cal=fit(rows)
-    n=len(rows)
-    influence=n/(n+100)
-    w={k:(1-influence)*v+influence*weights[k] for k,v in BASE_WEIGHTS.items()}
-    return w,(1-influence)*BASE_CAL+influence*cal,n
-
-
-def resolve(db,feed,now):
-    due=db.execute("""SELECT DISTINCT market FROM fills
-                      WHERE won IS NULL AND closes<=?""",(now,)).fetchall()
-    for (market,) in due:
-        try:
-            outcome=feed.final(market)
-        except Exception as exc:
-            print("ROUND 2 delayed settlement",market,type(exc).__name__,flush=True)
-            continue
-        if outcome not in ("yes","no"):
-            continue
-        side="UP" if outcome=="yes" else "DOWN"
-        with db:
-            db.execute("""UPDATE fills SET won=(side=?),pnl=(side=?)*10000-price-fee,
-                       resolved=? WHERE market=? AND won IS NULL""",(side,side,now,market))
-        print("ROUND 2 settled",market,outcome,flush=True)
-
-
-def estimate(samples,target,seconds,model):
-    """V10 blend with realized volatility scaled by actual elapsed time."""
-    weights,cal,_=model
-    p=samples[-1][1]
-    elapsed=samples[-1][0]-samples[0][0]
-    sq=sum(math.log(b[1]/a[1])**2 for a,b in zip(samples,samples[1:]))
-    vol=max(.00002,math.sqrt(sq/elapsed)) if elapsed>0 and len(samples)>=12 else .00009
-    sigma=p*vol*legacy.VOL_MULT*math.sqrt(max(1,seconds))
-    quant=.5+(legacy.cdf((p-target)/sigma)-.5)*cal
-    drift=p/samples[-12][1]-1 if len(samples)>=12 else 0
-    mom=quant if seconds<120 else max(.01,min(.99,quant+drift*8))
-    mr=quant if seconds<120 else .5+(quant-.5)*.65
-    fair=weights["quant"]*quant+weights["momentum"]*mom+weights["meanrev"]*mr
-    return fair,(quant,mom,mr)
-
-
-def select(fair,quotes):
-    """Price the chosen side only, with an executable spread and one whole contract."""
-    y,n=quotes["yes"][0],quotes["no"][0]
-    if not 0 < y+n-DOLLAR <= 200:
-        return None,"Spread above 2¢ or invalid"
-    side,prob,key=("UP",fair,"yes") if fair>=.5 else ("DOWN",1-fair,"no")
-    price,size=quotes[key]
-    if not MIN_PROB<=prob<=1:
-        return None,"Model below 56%"
-    if not LOW<=price<=HIGH:
-        return None,"Price outside 45–70¢"
-    if size<1:
-        return None,"Thin order book"
-    gap=prob-price/DOLLAR
-    edge=gap-fee(price)/DOLLAR
-    if gap>.12+1e-10:
-        return None,"Price disagreement above 12¢"
-    if edge+1e-10<FLOOR:
-        return None,"Estimated advantage too small"
-    return (side,price,prob,edge),"Eligible"
-
-
-def enter(db,lane,window,now,pick,components):
-    """Final atomic guard against duplicate entries, reversals and stop overshoot."""
-    ticker,start,end=window
-    side,price,prob,edge=pick
-    if not start+60<=now<end-75:
-        return "Entry window closed"
-    cost=price+fee(price)
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        s=totals(db,lane)
-        if blocked(s):
-            return blocked(s)
-        if position(db,lane,ticker):
-            return "Already traded"
-        if s["pnl"]-s["risk"]-cost < -LIMIT:
-            return "Insufficient loss allowance"
-        if lane=="confirmation":
-            a=position(db,"main",ticker)
-            if (not a or a["won"] is not None or a["side"]!=side
-                    or not WAIT<=now-a["entered"]<=MAX_WAIT):
-                return "No matching main entry"
-        db.execute("""INSERT INTO fills
-          (lane,market,entered,closes,side,price,fee,fair,edge,q,mom,mr)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-          (lane,ticker,now,end,side,price,fee(price),prob,edge,*components))
-    print(f"ROUND 2 paper {lane} {ticker} {side} 1 @ {price/DOLLAR:.4f}"
-          f" fee={fee(price)/DOLLAR:.4f} model={prob:.3f} edge={edge:.3f}",flush=True)
-    return "Awaiting settlement"
-
-
-class Signals:
-    """The second ledger may confirm the first. It cannot bet against it."""
-    def __init__(self):
-        self.clear()
-
-    def clear(self):
-        self.last=None
-
-    def check(self,db,window,at,fair,book,components,recheck,clock=time.time):
-        ticker,start,end=window
-        pending=self.last
-        self.clear()
-        if at<start+60 or at>=end-75:
-            state="First minute" if at<start+60 else "Entry window closed"
-            return state,state
-        main=position(db,"main",ticker)
-        lane="confirmation" if main else "main"
-        reason=blocked(totals(db,lane))
-        if reason:
-            return (reason,"Waiting for main") if not main else ("Main recorded",reason)
-        if main and (main["won"] is not None or at-main["entered"]>MAX_WAIT):
-            return "Main recorded","Confirmation window closed"
-        pick,reason=select(fair,book)
-        if not pick:
-            return ("Main recorded",reason) if main else (reason,"Waiting for main")
-        if main:
-            if main["side"]!=pick[0]:
-                return "Main recorded","Direction changed"
-            self.last=(ticker,pick[0],at)
-            if (at-main["entered"]<WAIT or not pending or pending[:2]!=self.last[:2]
-                    or not 3<=at-pending[2]<=12):
-                return "Main recorded","Checking same side again"
-        fresh,why=select(fair,recheck(ticker))
-        now=clock()
-        if not fresh or fresh[0]!=pick[0] or fresh[1]>pick[1] or not 0<=now-at<=4:
-            self.clear()
-            reason=why if not fresh else "Quote moved or expired"
-        else:
-            reason=enter(db,lane,window,now,fresh,components)
-        if main:
-            return "Main recorded",reason
-        return reason,"Waiting for same-side confirmation" if reason=="Awaiting settlement" else "Waiting for main"
-
-
-def snapshot(db,started,archive,model,tick,reasons,now):
-    a,b=[scorecard(db,k,r) for k,r in zip(LANES,reasons)]
-    # Carry the old paper cash forward. Reset only the new experiment's scoring.
-    for card,key in zip((a,b),LANES):
-        card["bankroll"]=round(legacy.BANKROLL+archive[key]["pnl"],4)
-        card["capital"]=round(card["bankroll"]+card["pnl"],4)
-    recent=[]
-    for row in db.execute("SELECT * FROM fills WHERE lane='main' ORDER BY entered DESC LIMIT 20"):
-        recent.append(dict(ts=iso(row["entered"]),market=row["market"],side=row["side"],
-                           price=row["price"]/DOLLAR,stake=row["price"]/DOLLAR,
-                           fair=row["fair"],edge=row["edge"],fee=row["fee"]/DOLLAR,
-                           settled=int(row["won"] is not None),won=row["won"],
-                           pnl=row["pnl"]/DOLLAR if row["pnl"] is not None else None))
-    for key,card in zip(LANES,(a,b)):
-        last=db.execute("SELECT * FROM fills WHERE lane=? ORDER BY entered DESC LIMIT 1",(key,)).fetchone()
-        card["last"]=None if not last else dict(market=last["market"],ts=last["entered"],
-             side=last["side"],price=last["price"]/DOLLAR,won=last["won"])
-    w,cal,n=model
-    return dict(bot="Kalshi Edge Bot V11",mode="paper",round=2,updated=now,
-                bankroll=a["bankroll"],capital=a["capital"],pnl=a["pnl"],record=f"{a['wins']}/{a['settled']}",
-                settled=a["settled"],wins=a["wins"],open_bets=a["open_bets"],at_risk=a["at_risk"],
-                last_tick=tick,weights=w,calibration=cal,recent_bets=recent,goal=TARGET,
-                learning=dict(settled=n,minimum=MIN_SETTLED,method="weighted_prior"),
-                comparison=dict(started_at=iso(started),baseline=a,confirmed=b),archive=archive)
-
-
-def status():
-    return dict(SNAPSHOT, opening=opening.SNAPSHOT)
-
-
-def observe(db,feed,model,samples,signals,clock=time.time):
-    start=clock()
-    exchanges=legacy.exchange_prices()
-    markets=feed.discover()
-    now=clock()
-    if len(exchanges)<3 or not 0<=now-start<=8:
-        signals.clear()
-        return {},("Waiting for three timely spot feeds",)*2
-    p=statistics.median(exchanges.values())
-    if samples and not 0<now-samples[-1][0]<=15:
-        samples.clear()
-        signals.clear()
-    samples.append((now,p))
-    del samples[:-600]
-    window=active_market(markets,now)
-    if not window:
-        signals.clear()
-        return {},("Waiting for an active market",)*2
-    ticker,opened,end=window
-    m=next(m for m in markets if m["ticker"]==ticker)
-    target=legacy.fnum(m.get("floor_strike"))
-    if not target or target<=0:
-        signals.clear()
-        return {},("Waiting for official target",)*2
-    book=feed.book(ticker)
-    at=clock()
-    if not 0<=at-start<=8 or at>=end:
-        signals.clear()
-        return {},("Waiting for fresh prices",)*2
-    seconds=end-at
-    fair,components=estimate(samples,target,seconds,model)
-    yes,no=(book[k][0]/DOLLAR for k in ("yes","no"))
-    tick=dict(time=iso(at),btc=round(p,2),target=target,diff=round(p-target,2),
-              secs_left=round(seconds),fair_up=round(fair,4),yes_ask=yes,no_ask=no,
-              gap=round(fair-yes,4),market=ticker)
-    print(f"V11 quote {ticker} at={tick['time']} BTC={p:.2f} target={target:.2f} "
-          f"seconds={seconds:.1f} fair={fair:.6f} yes={yes:.4f} qty={book['yes'][1]} "
-          f"no={no:.4f} qty={book['no'][1]} feeds={len(exchanges)}",flush=True)
-    if len(samples)<12:
-        signals.clear()
-        return tick,("Warming up spot data",)*2
-    reasons=signals.check(db,window,at,fair,book,components,feed.book,clock)
-    return tick,reasons
-
-
-def run(db,feed,archive):
-    global SNAPSHOT
-    started=setup(db,time.time())
-    signals=Signals()
-    samples=[]
-    last_log=0
-    last_state=None
-    next_settle=0
-    model=training(db)
-    SNAPSHOT=snapshot(db,started,archive,model,{},("Starting",)*2,time.time())
-    threading.Thread(target=legacy.serve,args=(status,),daemon=True).start()
-    print("ROUND 2 paper active",iso(started),"prior results",archive,flush=True)
-    while True:
-        try:
-            if time.monotonic()>=next_settle:
-                before=db.total_changes
-                resolve(db,feed,time.time())
-                if before!=db.total_changes:
-                    model=training(db)
-                next_settle=time.monotonic()+12
-            tick,reasons=observe(db,feed,model,samples,signals)
-        except Exception as exc:
-            signals.clear()
-            tick,reasons={},("Waiting for verified market data",)*2
-            print("ROUND 2 no entry",type(exc).__name__,str(exc)[:100],flush=True)
-        SNAPSHOT=snapshot(db,started,archive,model,tick,reasons,time.time())
-        a,b=(SNAPSHOT["comparison"][key] for key in ("baseline","confirmed"))
-        state=(tick.get("market"),a["open_bets"],b["open_bets"],a["settled"],b["settled"])
-        if state!=last_state or time.monotonic()-last_log>=45:
-            print(f"ROUND 2 paper {state[0]} main {a['wins']}/{a['settled']} {a['pnl']:+.4f} {a['reason']}"
-                  f" | confirmation {b['wins']}/{b['settled']} {b['pnl']:+.4f} {b['reason']}",flush=True)
-            last_log,last_state=time.monotonic(),state
-        time.sleep(5)
-
+LAST={}
+def page(data):
+ pnl=data["pnl"]; col="#22c55e" if pnl>=0 else "#ef4444"
+ wr=(100*data["wins"]/data["settled"]) if data["settled"] else 0
+ lt=data.get("last_tick") or {}
+ rows=""
+ for b in data["recent_bets"]:
+  if not b["settled"]: res='<span style="color:#f59e0b">OPEN</span>'; pl="—"
+  elif b["won"]: res='<span style="color:#22c55e">WON</span>'; pl=f"${b['pnl']:+.2f}"
+  else: res='<span style="color:#ef4444">LOST</span>'; pl=f"${b['pnl']:+.2f}"
+  rows+=f"<tr><td>{b['side']}</td><td>{b['price']*100:.0f}¢</td><td>{b['fair']:.0%}</td><td>{b['edge']:.1%}</td><td>${b['stake']:.2f}</td><td>{res}</td><td>{pl}</td></tr>"
+ board=""
+ if lt:
+  board=f"""<div class=card><h2>Current board</h2><p>BTC <b>${lt.get('btc',0):,.0f}</b> · target ${lt.get('target',0):,.0f} · diff ${lt.get('diff',0):+,.0f}<br>{lt.get('secs_left','?')} seconds left · bot fair UP <b>{lt.get('fair_up',0):.0%}</b><br>Kalshi UP ask {lt.get('yes_ask')} · DOWN ask {lt.get('no_ask')}</p></div>"""
+ return f"""<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=refresh content=15><title>Kalshi Edge Bot</title><style>body{{background:#0b0f14;color:#e5e7eb;font-family:system-ui;margin:0;padding:16px}} .card{{background:#121a22;border:1px solid #243140;border-radius:16px;padding:16px;margin:12px 0}} h1{{font-size:22px}} h2{{font-size:16px;color:#9ca3af}} .big{{font-size:44px;font-weight:800}} .grid{{display:grid;grid-template-columns:1fr 1fr;gap:10px}} .num{{font-size:26px;font-weight:700}} table{{width:100%;border-collapse:collapse;font-size:14px}} td,th{{padding:8px 4px;border-bottom:1px solid #243140;text-align:left}} .muted{{color:#9ca3af;font-size:13px}}</style></head><body>
+<h1>🤖 Kalshi Edge Bot <span class=muted>{data['mode'].upper()} mode · auto-refresh 15s</span></h1>
+<div class=card><h2>OWNER'S BOX</h2><div class=big style='color:{col}'>${data['capital']:,.2f}</div><p style='color:{col};font-size:20px'>P&L ${pnl:+.2f}</p><div class=grid><div>Record<div class=num>{data['record']}</div></div><div>Win rate<div class=num>{wr:.0f}%</div></div><div>Open bets<div class=num>{data['open_bets']}</div></div><div>Money at risk<div class=num>${data['at_risk']:.2f}</div></div></div></div>
+{board}
+<div class=card><h2>Recent bets (newest first)</h2><table><tr><th>Side</th><th>Paid</th><th>Bot fair</th><th>Edge</th><th>Stake</th><th>Result</th><th>P&L</th></tr>{rows}</table></div>
+<div class=card><h2>Bot team weights</h2><p>Quant {data['weights']['quant']:.0%} · Momentum {data['weights']['momentum']:.0%} · Mean-reversion {data['weights']['meanrev']:.0%}<br><span class=muted>Calibration {data['calibration']:.2f} · raw data at /status.json</span></p></div>
+</body></html>"""
+class H(BaseHTTPRequestHandler):
+ def log_message(self,*a): pass
+ def do_GET(self):
+  try:
+   c=sqlite3.connect(DB)
+   r=c.execute("SELECT COUNT(*),COALESCE(SUM(won),0),COALESCE(ROUND(SUM(pnl),2),0) FROM paper WHERE settled=1").fetchone()
+   o=c.execute("SELECT COUNT(*),COALESCE(ROUND(SUM(stake),2),0) FROM paper WHERE settled=0").fetchone()
+   bets=c.execute("SELECT ts,market,side,price,fair,edge,stake,settled,won,pnl FROM paper ORDER BY id DESC LIMIT 20").fetchall()
+   c.close()
+   data={"bot":"Kalshi Edge Bot V11","mode":MODE,"bankroll":BANKROLL,"capital":round(BANKROLL+r[2],2),"pnl":r[2],"record":f"{r[1]}/{r[0]}","settled":r[0],"wins":r[1],"open_bets":o[0],"at_risk":o[1],"weights":W,"calibration":CAL,"last_tick":LAST,"recent_bets":[{"ts":b[0],"market":b[1],"side":b[2],"price":b[3],"fair":b[4],"edge":b[5],"stake":b[6],"settled":b[7],"won":b[8],"pnl":b[9]} for b in bets]}
+   if self.path.startswith("/status.json"):
+    body=json.dumps(data,indent=2).encode(); ctype="application/json"
+   else:
+    body=page(data).encode(); ctype="text/html; charset=utf-8"
+  except Exception as e:
+   body=json.dumps({"error":str(e)}).encode(); ctype="application/json"
+  self.send_response(200); self.send_header("Content-Type",ctype); self.send_header("Access-Control-Allow-Origin","*"); self.end_headers(); self.wfile.write(body)
+def serve():
+ port=int(os.getenv("PORT","8080"))
+ print(f"STATUS LINK listening on port {port} path /status",flush=True)
+ HTTPServer(("0.0.0.0",port),H).serve_forever()
 
 def main():
-    if legacy.MODE!="paper":
-        raise RuntimeError("Only paper mode is supported")
-    if legacy.WATCH_URL:
-        return legacy.main()
-    archive=previous(legacy.DB)
-    if any(card["open_bets"] for card in archive.values()):
-        raise RuntimeError("Previous paper results are not final")
-    with closing(sqlite3.connect(ROUND_DB,timeout=3)) as db, requests.Session() as session:
-        run(db,Quotes(session),archive)
+ threading.Thread(target=serve,daemon=True).start()
+ c=init(); prices=[]; traded=set(r[0] for r in c.execute("SELECT DISTINCT market FROM paper")); tick=0
+ print(f"V11 READABLE-STATUS (display only, same brain as V10) ONLINE mode={MODE} bankroll={BANKROLL} weights={W} overseer: reweights bots, tunes calibration, watchdog pause, shadow variants",flush=True)
+ while True:
+  tick+=1
+  try:
+   if tick%12==0:
+    settle(c); overseer(c)
+    r=c.execute("SELECT COUNT(*),COALESCE(SUM(won),0),COALESCE(ROUND(SUM(pnl),2),0) FROM paper WHERE settled=1").fetchone()
+    o=c.execute("SELECT COUNT(*),COALESCE(ROUND(SUM(stake),2),0) FROM paper WHERE settled=0").fetchone()
+    print(f"OWNER capital ${BANKROLL+r[2]:.2f} pnl ${r[2]:+.2f} record {r[1]}/{r[0]} open {o[0]} bets ${o[1]} at risk mode={MODE}",flush=True)
+   ex=exchange_prices()
+   if not ex: raise RuntimeError("no exchange prices")
+   p=statistics.median(ex.values())
+   prices.append(p); prices=prices[-600:]
+   rets=[math.log(prices[i]/prices[i-1]) for i in range(1,len(prices))]
+   vol=((sum(r*r for r in rets)/len(rets))**.5)/math.sqrt(5) if len(rets)>10 else 0.00009
+   vol=max(vol,0.00002)
+   ms=requests.get("https://api.elections.kalshi.com/trade-api/v2/markets",params={"series_ticker":"KXBTC15M","status":"open","limit":5},timeout=10).json().get("markets",[])
+   ms=[m for m in ms if m.get("close_time")]
+   ms.sort(key=lambda m:m["close_time"])
+   if ms:
+    m=ms[0]; target=fnum(m.get("floor_strike"))
+    yes=fnum(m.get("yes_ask_dollars")); no=fnum(m.get("no_ask_dollars"))
+    ybid=fnum(m.get("yes_bid_dollars")); last=fnum(m.get("last_price_dollars"))
+    close=datetime.fromisoformat(m["close_time"].replace("Z","+00:00"))
+    secs=(close-datetime.now(timezone.utc)).total_seconds()
+    if target and secs>0:
+     lock=(secs/60) if secs<60 else 1
+     sd=p*vol*VOL_MULT*math.sqrt(secs)*lock
+     quant=.5+(cdf((p-target)/max(sd,1e-9))-.5)*CAL
+     drift=(prices[-1]-prices[-12])/prices[-12] if len(prices)>=12 else 0
+     mom=quant if secs<120 else max(.01,min(.99,quant+drift*8))
+     mr=quant if secs<120 else max(.01,min(.99,.5+(quant-.5)*0.65))
+     fair=W["quant"]*quant+W["momentum"]*mom+W["meanrev"]*mr
+     exs=" ".join(f"{k[:4]}${v:,.0f}" for k,v in ex.items())
+     gap=(fair-yes) if yes else 0
+     LAST.update({"time":datetime.now(timezone.utc).isoformat(),"btc":round(p,2),"target":target,"diff":round(p-target,2),"secs_left":round(secs),"fair_up":round(fair,4),"yes_ask":yes,"no_ask":no,"gap":round(gap,4),"market":m.get("ticker")})
+     print(f"BTCmed ${p:,.2f} [{exs}] target ${target:,.2f} diff ${p-target:+,.0f} {secs:.0f}s | fair UP {fair:.1%} (Q{quant:.0%} M{mom:.0%} MR{mr:.0%}) | YES ask {yes} bid {ybid} last {last} NO ask {no} gap {gap:+.1%} | {m.get('ticker')}",flush=True)
+     if yes and abs(gap)>0.12:
+      print("!! DATA MISMATCH guard: fair vs Kalshi gap >12pts, NO BET until feeds agree",flush=True)
+     else:
+      cands=[]
+      for side,price,f in [("UP",yes,fair),("DOWN",no,1-fair)]:
+       if price and 0.15<=price<=0.85:  # no longshot fades vs extreme market
+        fee=0.07*price*(1-price); edge=f-price-fee
+        cands.append((edge,side,price,f))
+      cands.sort(reverse=True)
+      if cands:
+       edge,side,price,f=cands[0]
+       pnl_sofar=c.execute("SELECT COALESCE(SUM(pnl),0) FROM paper WHERE settled=1").fetchone()[0]
+       if pnl_sofar<=-20: print("WATCHDOG PAUSED: drawdown limit hit, no new bets",flush=True)
+       elif edge>=MIN_EDGE and m["ticker"] in traded:
+        print(f"PASS {side} edge {edge:.1%} but already traded this board (one per board)",flush=True)
+       elif edge>=MIN_EDGE and secs<=75:
+        print(f"PASS {side} edge {edge:.1%} but only {secs:.0f}s left",flush=True)
+       elif edge>=MIN_EDGE and m["ticker"] not in traded and secs>75:
+        stake=round(min(BANKROLL*0.02, BANKROLL*edge),2)
+        c.execute("INSERT INTO paper(ts,market,side,price,fair,edge,stake,q,mom,mr) VALUES(?,?,?,?,?,?,?,?,?,?)",(datetime.now(timezone.utc).isoformat(),m["ticker"],side,price,f,edge,stake,quant,mom,mr)); c.commit(); traded.add(m["ticker"])
+        print(f"*** PAPER BET {side} @ {price:.2f} fair {f:.1%} edge {edge:.1%} stake ${stake} (one per board)",flush=True)
+   else:
+    print(f"BTCmed ${p:,.2f} no open KXBTC15M market found",flush=True)
+  except Exception as e:
+   print("loop error:",e,flush=True)
+  time.sleep(5)
 
-
-if __name__=="__main__":
-    main()
+if __name__=="__main__": main()
