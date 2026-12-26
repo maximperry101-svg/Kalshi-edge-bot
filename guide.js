@@ -162,6 +162,14 @@ if(typeof document!=='undefined') (()=>{
    row(pos,names[k]+' · '+a.entries+'/3',text,o?dir(o.side):'');
    if(o)row(pos,ok&&num(o.mark)?'Net if closed now':'Waiting for a quote',ok?net(o.mark):'—',ok?color(o.mark):'','detail');
   }
+  const scoreboard=br(pos);
+  sub(scoreboard,'Overall paper performance · recorded history');
+  for(const k of lanes){
+   const a=s.lanes[k];
+   const rate=a.closed>0?pc(a.wins/a.closed):'—';
+   row(scoreboard,names[k]+' · '+rate+' wins',a.closed?dollars(a.pnl):'No exits',color(a.pnl));
+   row(scoreboard,a.wins+' wins / '+a.closed+' closed','Net after fees','','detail');
+  }
   if(state.tab==='tape'){
    if(!s.recent.length)sub(host,'The first confirmed paper entry will appear here. Each strategy runs separately.');
    for(const q of s.recent){
