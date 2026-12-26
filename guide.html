@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090e15">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Edge · BTC 15m</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%234be3b3'/%3E%3Cpath d='M6 25l8-15h5l-8 15zm8 0 8-15h5l-8 15zm8 0 4-8 4 8z' fill='%230a1218'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/guide.css">
+<script defer src="/guide.js"></script>
+</head>
+<body>
+<header><div class="shell top">
+ <div class="brand"><svg aria-hidden="true" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="currentColor"/><path d="M6 25l8-15h5l-8 15zm8 0 8-15h5l-8 15zm8 0 4-8 4 8z" fill="#081814"/></svg>Edge</div>
+ <h1>BTC <span>15m</span></h1><div class="fill"></div>
+ <span id="feed" role="status">Checking</span>
+ <button id="compact" type="button" aria-label="Toggle compact view" aria-pressed="false" title="Compact view"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12h18M8 7.5h8"/></svg></button>
+</div></header>
+<main class="shell">
+<noscript>This guide needs JavaScript to read the paper trader.</noscript>
+<div id="board">
+ <section class="panel market" aria-label="Live Bitcoin market">
+  <div class="reading">
+   <div><div class="label">BTC estimate</div><strong id="btc">—</strong></div>
+   <div><div class="label" id="expiry">Target</div><strong id="target">—</strong></div>
+   <div><div class="label">Time left</div><strong id="clock">—:—</strong></div>
+  </div>
+  <div class="lineup"><b id="gap">Waiting for data</b><span id="change"></span></div>
+  <div class="plot" id="plot">
+   <svg id="chart" role="img" aria-label="15-minute Bitcoin estimate and contract target"></svg>
+   <div id="empty">Checking the current contract…</div><div id="tip" hidden></div>
+  </div>
+  <div class="lineup toggles"><span id="legend">Dashed line · target</span><div class="seg" aria-label="Chart data" role="group"><button id="spot" aria-pressed="true">BTC</button><button id="odds" aria-pressed="false">UP price</button></div></div>
+  <div class="call">
+    <div class="lineup"><strong id="read">WAIT</strong><span id="motion">Paper only</span></div>
+    <div id="why">Waiting for two fresh readings</div>
+    <div id="quick" hidden></div>
+  </div>
+  <div class="quotes">
+   <div><span class="up">UP</span><b id="ya">—</b><small id="yb">bid —</small></div>
+   <div><span class="down">DOWN</span><b id="na">—</b><small id="nb">bid —</small></div>
+  </div>
+  <div class="lineup meta"><span id="spread">No verified book</span><span id="sources">Spot estimate</span></div>
+ </section>
+ <section class="panel right" aria-label="Paper strategy results">
+  <div class="lineup section-head"><h2>Paper trades</h2><span class="kicker">SIMULATION</span></div>
+  <div id="positions" aria-live="polite"></div>
+  <div class="lineup tabs" role="group" aria-label="Paper trading panels"><button id="tape" aria-pressed="true">Trades</button><button id="compare" aria-pressed="false">Results</button><button id="models" aria-pressed="false">Team</button></div>
+  <div id="content"></div>
+ </section>
+</div>
+<details id="notes" class="panel"><summary>How to read Edge</summary>
+ <div class="explain">
+  <p><b>UP and DOWN</b> show the current cost to enter one contract at the ask. The bid is the price available to sell. Quotes are sampled and can move before a fill.</p>
+  <p><b>BTC estimate</b> is the median of at least three spot sources. Kalshi compares its official final-minute index average with its opening target. Even a fresh estimate can differ. Guide entries stop with 90 seconds left.</p>
+  <p><b>WAIT</b> means no confirmed team entry. Momentum follows a move lasting about 12 and 30 seconds. Reversal looks for a turn near a recent high or low. Team requires the book to agree and an estimated margin above trading costs. These are experiments. No win rate is guaranteed.</p>
+  <p><b>Paper entries</b> require two observations. Each strategy holds one simulated contract at a time and can try up to three times per market with a 20-second pause between trades. A simulated entry pays the ask plus 1¢. An exit receives a later bid less 1¢. Both fills include estimated taker fees.</p>
+  <p><b>Paper exits</b> begin at an estimated +4¢ or −12¢ after costs, a signal reversal, a 75-second hold or 65 seconds remaining. The next available quote determines the fill, so losses can be larger. Missed exits wait for the official result. Each strategy has its own $20 cumulative loss limit.</p>
+  <p><b>Results</b> compare selling early and holding the same entries to settlement. Results overlap across strategies. Each net total stands alone. The guide uses public data and cannot place orders.</p>
+  <p id="contract">Waiting for contract details</p>
+  <div class="links"><a href="https://help.kalshi.com/en/articles/13823838-crypto-markets" target="_blank" rel="noopener">Settlement rules</a><a href="https://kalshi.com/fee-schedule" target="_blank" rel="noopener">Fees</a></div>
+ </div>
+</details>
+<footer><div class="links"><a id="monitor" href="https://edge-watch.maximperry101.chatgpt.site/monitor.html">Monitor</a><a id="practice" href="https://edge-watch.maximperry101.chatgpt.site/monitor.html#lab">Practice</a><a href="https://kalshi-edge-bot-production.up.railway.app/opening">Opening study</a></div><span>Read only · No orders</span></footer>
+</main>
+</body>
+</html>

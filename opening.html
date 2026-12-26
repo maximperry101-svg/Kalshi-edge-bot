@@ -29,14 +29,14 @@ summary{cursor:pointer;font-weight:600}details p{margin:12px 0 2px}a{color:var(-
 <body>
 <main>
 <header><span class="brand"><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#76edc5"/><path d="M5 18L11 12L15 16L22 8M16 8H22V14" stroke="#10262a" stroke-width="2.7" stroke-linejoin="round" fill="none"/></svg>Kalshi Edge</span><span class="badge">Paper only</span></header>
-<h1>Strategy results</h1>
+<p><a href="/guide">BTC 15m guide</a></p><h1>Strategy results</h1>
 <p>Bitcoin · 15-minute markets · After estimated fees</p>
 <div class="row"><b>Round 2</b><span class="small">Win rate goal &gt; 51%</span></div>
 <small id="heartbeat">Checking strategy status…</small>
 <div id="round"></div>
 <details><summary>Round 2 rules &amp; earlier results</summary>
 <p id="start"></p>
-<p>Main waits a minute, looks for a model reading of at least 56% and checks for a 45–70¢ price with at least 3¢ of estimated advantage after fees. It skips the final 75 seconds. Confirmation waits for two later readings on the same side, at least 10 seconds after Main entered and within two minutes of it.</p>
+<p>Main waits a minute, looks for a model reading of at least 56% and checks for a 45–70¢ price with at least 3¢ of estimated advantage after fees. It skips the final 90 seconds. Confirmation waits for two later readings on the same side, at least 10 seconds after Main entered and within two minutes of it.</p>
 <p>Each tests one contract per eligible market, rechecks the available price and size, and has its own $20 paper loss limit. Break-even is the average price plus fees per settled contract. It can be higher than the win rate goal.</p>
 <p id="original"></p><p id="trial"></p><p>These earlier results stay in the original ledgers. The new round carries forward their remaining paper balances. The strategies can overlap, so keep their results separate.</p>
 </details>

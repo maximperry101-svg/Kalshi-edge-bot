@@ -1,4 +1,23 @@
-# Kalshi-edge-bot
+# Edge · BTC 15-minute guide
+
+Run `python -u guide.py` with the project requirements. This is the pinned Railway entry point. Numbered prototype uploads cannot change what runs. Only paper mode starts. A deployment with PAPER_REVIEW_SOURCE monitors the main status once a minute without creating positions.
+
+- Open `/` or `/guide` for a responsive phone guide. The split-view button toggles a shorter layout. Tap the chart to inspect a reading. BTC and the UP midpoint are separate charts. The full 15 minutes use fixed exchange opening and closing times in Eastern Time.
+- `/guide.json` provides the current chart, bids, asks and the last 18 simulated entries. `/status` and `/status.json` include the comparison and original ledger summaries. `/opening` is the separate early-entry study. `/healthz` reports process role and quote freshness. All paths are read-only.
+- Poll the [Kalshi public read API](https://docs.kalshi.com/getting_started/quick_start_market_data) and four independent spot endpoints roughly every 3 seconds. Use the current official target and a same-market, two-sided book. Require three fresh HTTP responses for a median spot proxy. Filter outliers and late inputs. Receipt age cannot prove exchange trade time. Do not interpret the median as the [official index](https://help.kalshi.com/en/articles/13823838-crypto-markets). The final-minute average decides the market. Only a finalized Kalshi yes/no settles a position.
+- Charts restart at each contract. Require two distinct readings to display live data and pause after 8 seconds without a fresh observation, on an offline event or at expiry. A missing book can leave a spot chart but blocks new fills. One older hourly spot bot and a separate general paper lab are read for context only. Missing and stale readings carry no signal.
+
+## Three separate quick-exit experiments
+
+Momentum checks 12- and 30-second price changes. Reversal looks for a bounce or rejection near the recent range boundaries with order-book confirmation. Team requires an aligned move and book with a forecast margin that clears a modeled hurdle for spread, fees and slippage. Main, an earlier fitted blend and the practice simulator’s default blend on observed prices are correlated estimates and count as one view. Synthetic practice data is excluded. The forecasts are for settlement and cannot establish a profitable resale.
+
+The primary writes the `scalps` and `scalp_outcomes` tables in the persistent Round 2 file. One contract per lane, maximum three entries per lane per window, 20-second cooldown, no averaging down, independent $20 paper loss limits. A second quote must confirm within 1–7 seconds, with one available contract, a spread of at most 3¢ and an ask of 15–85¢. Charge 1¢ of slippage in addition to the ask at entry and deduct 1¢ from the bid on exit. Both fills include the standard direct-member taker fee at multiplier 1.
+
+Trigger an exit at +4¢ or −12¢ net, a reversal, 75 seconds of exposure or 65 seconds left. A subsequent executable bid determines the exit. Thresholds do not guarantee a fill or cap the loss. Compare realized net with holding those same entries to official settlement. Report matched trades and unique markets separately. The experiments overlap and their results must never be summed.
+
+Original V10 and V15 ledgers remain in place, including Dip Hunter. Settle pending entries at official results only. Use their historical forecasts as inputs and run the old Dip Hunter idea as the reversal experiment. Do not open duplicate legacy positions. Scores for Main and Confirmation resume from Round 2. Keep all .sqlite3 files and bot.db on the same volume across upgrades.
+
+Run `python -m unittest discover -s tests` and `node --test tests/guide.test.cjs`. Tests use temporary databases and simulated market responses. No Kalshi account key, order API or AI token is used.
 
 ## Opening leader paper study
 
@@ -43,7 +62,7 @@ installed. The tests use temporary databases, local HTTP and synthetic quotes.
 
 ## Round 2 for Main and Confirmation
 
-Railway selects `bot11.py` as the highest numbered bot. The primary process
+The pinned guide imports the restored Round 2 logic in `bot11.py`. The primary process
 opens the V10 SQLite file read-only to carry forward both previous balances
 and show the archived results. The new ledgers use `DB_PATH + ".round2.sqlite3"`
 on the same persistent volume. All subsequent starts resume this same round,
@@ -58,7 +77,7 @@ continues with its existing file and rule. The observer only reads status.
   a valid two-sided Kalshi book and a recheck at the same or a better ask.
   The V10 blend uses elapsed sampling time for volatility and weights each
   recalibration by n/(100+n), using only resolved Main trades from this round.
-- Skip the first minute and final 75 seconds. Consider the side estimated at
+- Skip the first minute. The shared guide stops new entries 90 seconds before close, ahead of the internal 75-second cutoff. Consider the side estimated at
   56% or higher with an ask from 45–70¢ and spread at most 2¢. Require at
   least 3¢ estimated advantage after the modeled fee. Reject discrepancies
   over 12¢. Forecasts and simulated prices may differ from actual outcomes.

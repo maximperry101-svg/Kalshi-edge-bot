@@ -1,0 +1,295 @@
+"""Edge V16. One paper writer, one independent read-only reviewer, zero orders."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+from urllib.parse import urlsplit
+
+import requests
+
+import bot10 as legacy
+import bot11 as baseline
+import context_feed
+import opening
+import paper_lab
+import scalps
+import team
+from live_feed import LiveFeed, Waiting
+
+BUILD = "16.0"
+HERE = Path(__file__).parent
+PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
+          "guide":{"reason":"Starting Edge"}, "history":[]}
+CONTEXT = {}
+FRESH = 8
+INTERVAL = 3.1
+
+
+def background():
+    global CONTEXT
+    while True:
+        try:
+            at = time.time()
+            CONTEXT = dict(context_feed.fetch(at), asof=at)
+        except Exception as exc:
+            CONTEXT = {}
+            print("Context paused",type(exc).__name__,flush=True)
+        time.sleep(300)
+
+
+def context(ticker, now):
+    d = CONTEXT
+    if not 0 <= now-d.get("asof",0) <= 330:
+        return {}
+    h = d.get("hourly",{})
+    lab = d.get("lab",{})
+    if h.get("candle_time") != (int(now//3600)-1)*3600:
+        h = {"state":"waiting"}
+    return dict(hourly=h, lab=dict(state=lab.get("state","waiting"),
+                latest=[r for r in lab.get("latest",[]) if r["ticker"]==ticker]))
+
+
+def historical(db, feed):
+    """Close pending old bets against official results. Never rewrite settled rows."""
+    exists = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    counts = {}
+    recent = {}
+    finals = {}
+    for table,key in [("paper","main"),("paper_confirm","confirmation"),("dip","dip")]:
+        counts[key] = dict(settled=0,wins=0,pnl=0,open_bets=0)
+        recent[key] = []
+        if table not in exists:
+            continue
+        for row in db.execute(f"SELECT id,market,side,price,stake FROM {table} WHERE settled=0").fetchall():
+            rid,ticker,side,price,stake = row
+            if not re.fullmatch(r"KXBTC15M-[A-Z0-9-]+",ticker or "") or side not in ("UP","DOWN"):
+                continue
+            if ticker not in finals:
+                try:
+                    finals[ticker] = feed.final(ticker)
+                except Exception:
+                    finals[ticker] = None
+            if finals[ticker] not in ("yes","no"):
+                continue
+            win = int((finals[ticker]=="yes") == (side=="UP"))
+            pnl = paper_lab.profit(price,stake,win)
+            with db:
+                db.execute(f"UPDATE {table} SET settled=1,won=?,pnl=? WHERE id=? AND settled=0",
+                           (win,pnl,rid))
+        counts[key] = paper_lab.score(db.execute(
+            f"SELECT settled,won,pnl FROM {table} ORDER BY id"))
+        cursor = db.execute(f"""SELECT market,ts,side,price,fair,stake,settled,won,pnl
+                               FROM {table} ORDER BY id DESC LIMIT 20""")
+        columns = [c[0] for c in cursor.description]
+        recent[key] = [dict(zip(columns,r)) for r in cursor]
+    cols = {r[1] for r in db.execute("PRAGMA table_info(paper)")}
+    rows = paper_lab.training_rows(db) if {"side","won","q","mom","mr","fair","settled"} <= cols else []
+    return counts,recent,(*paper_lab.fit(rows),len(rows))
+
+
+def drawdown(db, lane):
+    peak = dip = run = 0
+    for (pnl,) in db.execute("SELECT pnl FROM fills WHERE lane=? AND pnl IS NOT NULL ORDER BY entered",(lane,)):
+        run += pnl
+        peak = max(peak,run)
+        dip = max(dip,peak-run)
+    return dip/10000
+
+
+def export(detail, now):
+    """Never let a stalled loop extend a signal. Invalidate before serialization."""
+    s = PUBLIC
+    if legacy.WATCH_URL:
+        return legacy.REPORT
+    t = s.get("last_tick") or {}
+    valid = bool(t and t["opened"] <= now < t["closes"] and -1 <= now-t["at"] <= FRESH)
+    if detail:
+        data = dict(s, opening=opening.SNAPSHOT)
+    else:
+        data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
+                                      "scalps","comparison","archive","context","paired","prior_n")}
+        data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
+            ("market","updated","trades","wins","settled","pnl","state","message","guard")}
+    data.update(fresh=valid, server_time=now)
+    if not valid:
+        reason = "Waiting for a new contract" if t and now>=t["closes"] else (
+            "Price feed delayed" if t else s["guide"]["reason"])
+        data.update(last_tick={},history=[],guide={"reason":reason},context={})
+        if data.get("scalps"):
+            def unmark(r):
+                return dict(r,mark=None) if r else None
+            data["scalps"] = dict(
+                lanes={k:dict(v,state="Waiting",open=unmark(v["open"])) for k,v in data["scalps"]["lanes"].items()},
+                recent=[unmark(r) for r in data["scalps"]["recent"]])
+    return data
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def do_GET(self):
+        path = urlsplit(self.path).path.rstrip("/") or "/"
+        status = 200
+        content_type = "application/json"
+        try:
+            if path in ("/", "/guide", "/opening") and not legacy.WATCH_URL:
+                body = (HERE / ("opening.html" if path=="/opening" else "guide.html")).read_bytes()
+                content_type="text/html; charset=utf-8"
+            elif path in ("/guide.css","/guide.js"):
+                body = (HERE / path[1:]).read_bytes()
+                content_type = "text/css" if path.endswith(".css") else "text/javascript"
+                content_type += "; charset=utf-8"
+            elif path in ("/status", "/status.json", "/guide.json", "/"):
+                body = json.dumps(export(path!="/guide.json",time.time()),separators=(",",":"),
+                                  allow_nan=False).encode()
+            elif path == "/healthz":
+                d = export(False,time.time())
+                body = json.dumps(dict(mode="paper",build=BUILD,updated=d.get("updated"),
+                                       fresh=d.get("fresh",False),role=d.get("role","primary"))).encode()
+            else:
+                status, body = 404,b'{"error":"Unknown path"}'
+        except Exception as exc:
+            status, body = 503,b'{"error":"Status temporarily unavailable"}'
+            print("HTTP paused",type(exc).__name__,flush=True)
+        self.send_response(status)
+        self.send_header("Content-Type",content_type)
+        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Access-Control-Allow-Origin","*")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Robots-Tag","noindex, nofollow")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (ConnectionError,TimeoutError):
+            pass
+
+
+class Engine:
+    def __init__(self, db, old, feed, now):
+        self.db,self.old,self.feed = db,old,feed
+        self.start = baseline.setup(db, now)
+        scalps.setup(db)
+        self.team = team.Team()
+        self.next_final = 0
+        self.archive,self.earlier,self.previous_model = historical(old,feed)
+        self.model = baseline.training(db)
+        self.paired = {}
+        self.settle(now)
+
+    def settle(self,now):
+        if now < self.next_final:
+            return
+        if any(x["open_bets"] for x in self.archive.values()):
+            self.archive,self.earlier,self.previous_model = historical(self.old,self.feed)
+        baseline.resolve(self.db,self.feed,now)
+        scalps.resolve(self.db,self.feed,now)
+        team.score_holds(self.db,self.feed,now)
+        self.paired = team.paired(self.db)
+        self.model = baseline.training(self.db)
+        self.next_final = now+15
+
+    def report(self,tick,read,reasons,book,now):
+        ticker = tick.get("market")
+        data = baseline.snapshot(self.db,self.start,self.archive,self.model,tick,reasons,now)
+        for key,lane in (("baseline","main"),("confirmed","confirmation")):
+            data["comparison"][key]["max_drawdown"] = drawdown(self.db,lane)
+        # Old results and their training set stay distinct from new entries.
+        data.update(bot="Kalshi Edge Bot V16",build=BUILD,guide=read,earlier=self.earlier,
+                    prior_n=self.previous_model[2],paired=self.paired,
+                    dip=dict(self.archive["dip"],bets=self.earlier["dip"]),
+                    history=list(self.team.data) if ticker else [],
+                    context=context(ticker,now),scalps=scalps.report(self.db,ticker,book))
+        return data
+
+    def step(self, clock=time.time):
+        self.settle(clock())
+        window,target,at,feeds,book,bt = self.feed.sample()
+        now = clock()
+        if not 0 <= now-at <= 3 or now>=window[2] or (book and not 0 <= now-bt <= 4):
+            raise Waiting("Waiting for a fresh quote")
+        tick,read,parts = self.team.update(window,target,at,feeds,book,self.model,self.previous_model)
+        reasons = (read["reason"],)*2
+        if book:
+            # Exits continue during the entry cutoff, even with no votes.
+            scalps.step(self.db,*window,at,book,read["votes"])
+            if read["ready"] and len(self.team.recent)>=12:
+                try:
+                    reasons = self.team.confirm.check(self.db,window,at,tick["fair_up"],book,
+                                                      parts,self.feed.book,clock)
+                except (requests.RequestException, ValueError, KeyError, TypeError, ArithmeticError):
+                    self.team.confirm.clear()
+                    reasons = ("Could not confirm the quote",)*2
+            else:
+                self.team.confirm.clear()
+                if read["ready"]:
+                    reasons = ("Collecting 12 observations",)*2
+        return self.report(tick,read,reasons,book,clock())
+
+    def waiting(self,msg):
+        self.team.reset()
+        return self.report({}, {"reason":msg}, (msg,)*2, None, time.time())
+
+
+def review():
+    """The second installation checks the writer. It never runs a competing DB."""
+    raw = urlsplit(legacy.WATCH_URL)
+    if raw.scheme!="https" or not raw.hostname or not raw.hostname.endswith(".up.railway.app"):
+        raise RuntimeError("Expected the primary Railway HTTPS status host")
+    legacy.WATCH_URL = "https://" + raw.hostname + "/status"
+    while True:
+        legacy.observe_once()
+        time.sleep(60)
+
+
+def main():
+    global PUBLIC
+    if legacy.MODE != "paper":
+        raise RuntimeError("Only paper mode is supported")
+    server = ThreadingHTTPServer(("0.0.0.0",int(os.getenv("PORT","8080"))),H)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    if legacy.WATCH_URL:
+        print("EDGE reviewer · no local entries",flush=True)
+        return review()
+    print("EDGE",BUILD,"primary paper-only · /guide · /status",flush=True)
+    threading.Thread(target=opening.run,args=(legacy.DB+".opening.sqlite3",),daemon=True).start()
+    threading.Thread(target=background,daemon=True).start()
+    with (closing(sqlite3.connect(baseline.ROUND_DB,timeout=3)) as db,
+          closing(sqlite3.connect(legacy.DB,timeout=3)) as old,
+          requests.Session() as session, ThreadPoolExecutor(max_workers=6) as pool):
+        engine = Engine(db,old,LiveFeed(session,pool),time.time())
+        print("EDGE prior counts",[(k,v["settled"]) for k,v in engine.archive.items()],flush=True)
+        previous = None
+        last_log = 0
+        while True:
+            start = time.monotonic()
+            try:
+                d = engine.step()
+            except Exception as exc:
+                msg = str(exc) if isinstance(exc,Waiting) else "Checking the market feed"
+                if time.monotonic()-last_log>20 or previous is None or previous[0]:
+                    print("EDGE waiting",type(exc).__name__,msg,flush=True)
+                d = engine.waiting(msg)
+            PUBLIC = d
+            tick = d["last_tick"]
+            s = (tick.get("market"),bool(tick.get("yes_ask")),
+                 *[(x["entries"],x["closed"]) for x in d["scalps"]["lanes"].values()])
+            if s!=previous or time.monotonic()-last_log>=30:
+                print("EDGE",BUILD,s,"n",len(d["history"]),"at",tick.get("time"),
+                      "spot",tick.get("btc"),"feeds",len(tick.get("feeds",{})),
+                      "asks",tick.get("yes_ask"),tick.get("no_ask"),d["guide"]["reason"],
+                      "hourly",d["context"].get("hourly",{}).get("state"),flush=True)
+                last_log,previous=time.monotonic(),s
+            time.sleep(max(.3,INTERVAL-(time.monotonic()-start)))
+
+
+if __name__=="__main__":
+    main()
