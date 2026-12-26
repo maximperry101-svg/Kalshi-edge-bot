@@ -120,7 +120,8 @@ class H(BaseHTTPRequestHandler):
                 body = Path(__file__).with_name("opening.html").read_bytes()
                 content_type = "text/html; charset=utf-8"
             else:
-                payload = dict(REPORT) if WATCH_URL else status()
+                reader = getattr(self.server,"read_status",status)
+                payload = dict(REPORT) if WATCH_URL else reader()
                 body = json.dumps(payload, indent=2, allow_nan=False).encode()
             code = 200
         except Exception as exc:
@@ -136,14 +137,17 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def serve():
+def serve(read_status=None):
     port=int(os.getenv("PORT","8080"))
     if MODE == "paper" and not WATCH_URL:
         threading.Thread(target=opening.run, args=(DB+".opening.sqlite3",),
                          name="opening-study",daemon=True).start()
         print("OPENING independent paper study at /opening", flush=True)
     print(f"STATUS LINK listening on port {port} path /status",flush=True)
-    HTTPServer(("0.0.0.0",port),H).serve_forever()
+    server = HTTPServer(("0.0.0.0",port),H)
+    if read_status:
+        server.read_status = read_status
+    server.serve_forever()
 
 
 # The former duplicate service only reads the primary service's public paper status.
@@ -160,9 +164,12 @@ def observe_once():
         if d.get("mode")!="paper" or not d.get("comparison"):
             raise ValueError("Missing paper comparison")
         tick=d.get("last_tick") or {}
-        age=time.time()-datetime.fromisoformat(tick["time"].replace("Z","+00:00")).timestamp()
-        state="current" if -3<=age<=15 else "waiting" if tick.get("secs_left",0)<=age else "stale"
-        REPORT={"role":"observer","mode":"paper","state":state,"tick":tick["time"],
+        if not tick and d.get("round")==2:
+            state="waiting" if -3<=time.time()-d["updated"]<=20 else "stale"
+        else:
+            age=time.time()-datetime.fromisoformat(tick["time"].replace("Z","+00:00")).timestamp()
+            state="current" if -3<=age<=15 else "waiting" if tick.get("secs_left",0)<=age else "stale"
+        REPORT={"role":"observer","mode":"paper","state":state,"tick":tick.get("time"),
                 "settled":d["settled"],"comparison":d["comparison"]}
         if d.get("opening"):
             summary = {key:d["opening"].get(key) for key in

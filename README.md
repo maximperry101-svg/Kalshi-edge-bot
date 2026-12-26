@@ -40,3 +40,33 @@ status and study page contain simulation data only.
 
 Run `python -m unittest discover -s tests -v` with the project dependencies
 installed. The tests use temporary databases, local HTTP and synthetic quotes.
+
+## Round 2 for Main and Confirmation
+
+Railway selects `bot11.py` as the highest numbered bot. The primary process
+opens the V10 SQLite file read-only to carry forward both previous balances
+and show the archived results. The new ledgers use `DB_PATH + ".round2.sqlite3"`
+on the same persistent volume. All subsequent starts resume this same round,
+including any open positions and stops. The independent Opening leader study
+continues with its existing file and rule. The observer only reads status.
+
+- One simulated contract per strategy per market. No exchange orders. Each
+  strategy has its own cumulative $20 stop for this round, including fees.
+  An unresolved position blocks the next entry. A loss stop never resets
+  automatically. New entries must fit the remaining loss allowance in full.
+- Require three available spot feeds, a warm model, the official market target,
+  a valid two-sided Kalshi book and a recheck at the same or a better ask.
+  The V10 blend uses elapsed sampling time for volatility and weights each
+  recalibration by n/(100+n), using only resolved Main trades from this round.
+- Skip the first minute and final 75 seconds. Consider the side estimated at
+  56% or higher with an ask from 45–70¢ and spread at most 2¢. Require at
+  least 3¢ estimated advantage after the modeled fee. Reject discrepancies
+  over 12¢. Forecasts and simulated prices may differ from actual outcomes.
+- Confirmation needs a Main entry and two later qualifying readings 3–12
+  seconds apart on the same side. Entry must be 10–120 seconds after Main.
+  No double counting, averaging down or reversal. Both use finalized results.
+- The top level of `/status` is Main for Round 2. The two current scorecards
+  are in `comparison`, earlier totals in `archive` and Opening leader
+  in `opening`. The phone view at `/opening` compares actual win rates with
+  the 51% goal and the fee-inclusive break-even rate. The goal is descriptive.
+  No strategy is promoted automatically. `replay.py` is the legacy V10 replay.

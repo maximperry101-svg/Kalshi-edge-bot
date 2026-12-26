@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c121a">
-<title>Opening leader · Kalshi Edge</title>
+<title>Strategy results · Kalshi Edge</title>
 <style>
 :root{color-scheme:dark;--bg:#0c121a;--panel:#131e2a;--stroke:#293745;--soft:#a4b6c9;--mint:#76edc5;--gold:#ffcb80;--red:#ff999c}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f6f8fb;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -20,13 +20,28 @@ strong{font-size:17px;font-weight:650}.good{color:var(--mint)}.bad{color:var(--r
 summary{cursor:pointer;font-weight:600}details p{margin:12px 0 2px}a{color:var(--mint)}footer{text-align:center;color:var(--soft);font-size:12px}button{color:#d6e9fc;background:transparent;border:1px solid #384a5b;border-radius:10px;font:inherit;font-size:13px;padding:10px 14px;cursor:pointer}
 #feed{max-width:70%;font-size:12px}.value{font-weight:600}#last{padding-left:4px;margin-top:9px}
 @media(max-width:390px){section,details{padding:14px}strong{font-size:15px}main{padding:18px 12px 36px}.grid small{font-size:11px}}
+.round h2{font-size:18px}.round{margin:12px 0}.round .grid{padding-top:10px;margin-top:10px}
+.round .small{font-size:13px}.round .decision{margin-top:5px;color:#bdd3e9;font-size:14px}
+.round .net{font-weight:650;font-size:19px}.group{margin:28px 0 8px;border-top:1px solid var(--stroke);padding-top:20px;font-size:23px}
+#heartbeat{margin-top:7px}.round small{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <main>
 <header><span class="brand"><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#76edc5"/><path d="M5 18L11 12L15 16L22 8M16 8H22V14" stroke="#10262a" stroke-width="2.7" stroke-linejoin="round" fill="none"/></svg>Kalshi Edge</span><span class="badge">Paper only</span></header>
-<h1>Opening leader</h1>
-<p>Bitcoin · 15-minute markets · KXBTC15M</p>
+<h1>Strategy results</h1>
+<p>Bitcoin · 15-minute markets · After estimated fees</p>
+<div class="row"><b>Round 2</b><span class="small">Win rate goal &gt; 51%</span></div>
+<small id="heartbeat">Checking strategy status…</small>
+<div id="round"></div>
+<details><summary>Round 2 rules &amp; earlier results</summary>
+<p id="start"></p>
+<p>Main waits a minute, looks for a model reading of at least 56% and checks for a 45–70¢ price with at least 3¢ of estimated advantage after fees. It skips the final 75 seconds. Confirmation waits for two later readings on the same side, at least 10 seconds after Main entered and within two minutes of it.</p>
+<p>Each tests one contract per eligible market, rechecks the available price and size, and has its own $20 paper loss limit. Break-even is the average price plus fees per settled contract. It can be higher than the win rate goal.</p>
+<p id="original"></p><p id="trial"></p><p>These earlier results stay in the original ledgers. The new round carries forward their remaining paper balances. The strategies can overlap, so keep their results separate.</p>
+</details>
+<h2 class="group">Opening leader</h2>
+<small>Independent test · Original rules and history</small>
 <section class="hero">
 <small>Realized profit after fees</small>
 <div id="net">—</div>
@@ -56,7 +71,6 @@ summary{cursor:pointer;font-weight:600}details p{margin:12px 0 2px}a{color:var(-
 <p>Estimated taker fees use the standard 7% × price × (1 − price) formula for one contract, rounded up to $0.0001. The $20 paper loss limit includes fees and open risk. A high win rate alone does not show a profit.</p>
 <p><a href="https://www.botforkalshi.com/blog/kalshi-bitcoin-bot" rel="noreferrer">Read the example rule</a></p>
 </details>
-<details><summary>Other Edge paper results</summary><p id="original"></p><p id="trial"></p><p>Each test keeps its own history. Their results overlap and should stay separate.</p></details>
 <footer>Simulation only · No real orders<br>Times shown in your device’s time zone</footer>
 </main>
 <script>
@@ -66,11 +80,36 @@ const pct=v=>v==null?'—':(100*v).toFixed(2)+'%';
 const local=(n,date=false)=>new Date(n*1000).toLocaleString(undefined,{...(date?{month:'short',day:'numeric'}:{}),hour:'numeric',minute:'2-digit'});
 const color=v=>v>0?'good':v<0?'bad':'';
 function node(tag,cls,content){const n=document.createElement(tag);n.className=cls;n.textContent=content;return n}
+function drawRound(d,t){
+ if(d.round!==2)return;
+ const stale=Math.abs(t-d.updated)>35;
+ put('heartbeat',(stale?'Last reading · ':'Updated · ')+local(d.updated)+' · '+(d.last_tick.market||'Waiting for quotes'));
+ el('heartbeat').className=stale?'warm':'small';
+ const group=el('round');group.replaceChildren();
+ for(const [name,x] of [['Main',d.comparison.baseline],['Confirmation',d.comparison.confirmed]]){
+  const card=node('section','round',''),title=node('div','row','');
+  title.append(node('h2','',name),node('span','net '+color(x.pnl),dollars(x.pnl,true)));
+  card.append(title,node('div','decision',stale?'Waiting for an update':x.reason));
+  const metrics=node('div','grid','');
+  for(const [k,v] of [['Wins / settled',x.wins+' / '+x.settled],['Win rate',pct(x.win_rate)],['Break-even',pct(x.break_even)]]){
+   const cell=node('div','','');cell.append(node('small','',k),node('strong','',v));metrics.append(cell);
+  }
+  card.append(metrics);
+  if(x.last){
+   const l=x.last;
+   card.append(node('small','',local(l.ts,true)+' · '+l.side+' at '+Math.round(l.price*100)+'¢ · '+(l.won==null?'Open':l.won?'Won':'Lost')));
+  }
+  card.append(node('small','','Balance '+dollars(x.capital,false,2)+' · Open risk '+dollars(x.at_risk)));
+  group.append(card);
+ }
+ put('start','Round 2 started '+local(Date.parse(d.comparison.started_at)/1000,true)+'.');
+ const a=d.archive.main,c=d.archive.confirmation;
+ put('original','Earlier main · '+a.wins+'/'+a.settled+' wins · '+dollars(a.pnl,true,2));
+ put('trial','Earlier confirmation · '+c.wins+'/'+c.settled+' wins · '+dollars(c.pnl,true,2));
+}
 function draw(d){
  const s=d.opening, t=Date.now()/1000;
- put('original','Original Edge · '+d.wins+'/'+d.settled+' wins · '+dollars(d.pnl,true,2));
- const c=d.comparison.confirmed;
- put('trial','Confirmation · '+c.wins+'/'+c.settled+' wins · '+dollars(c.pnl,true,2));
+ drawRound(d,t);
  if(!s||s.mode!=='paper'||!s.recent)throw Error('Unavailable');
  put('net',dollars(s.pnl,true));el('net').className=color(s.pnl);
  put('wins',s.wins+' / '+s.settled);put('fees',dollars(s.fees));put('risk',dollars(s.at_risk));
@@ -106,7 +145,7 @@ let busy=false;
 async function load(){
  if(busy)return;busy=true;
  try{const res=await fetch('/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)throw Error();draw(await res.json())}
- catch(e){put('message','Waiting for Edge');put('feed','Offline · Showing last available data');el('feed').className='warm';put('timing','')}
+ catch(e){put('message','Waiting for Edge');put('feed','Offline · Showing last available data');el('feed').className='warm';put('timing','');put('heartbeat','Offline · Showing last available data');el('heartbeat').className='warm'}
  finally{busy=false}
 }
 el('refresh').onclick=load;document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});load();setInterval(()=>{if(!document.hidden)load()},10000);
