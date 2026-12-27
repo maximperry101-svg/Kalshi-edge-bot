@@ -49,6 +49,23 @@ class ForecastAudit(TestCase):
         self.assertEqual(s['flat_baseline_brier'],.25)
         a.resolve(self.db,feed,T+2000);self.assertEqual(feed.final.call_count,3)
 
+    def test_daily_report_separates_days_and_preserves_missing_windows(self):
+        day=(T//86400)*86400
+        for i in range(21):
+            opened=day+i*900
+            t={**tick(i),'opened':opened,'closes':opened+900,'at':opened+302}
+            a.record(self.db,a.sample(t,STATS))
+        self.db.execute("UPDATE forecast_observations SET outcome=1 WHERE market != 'KXBTC15M-AUDIT-20'")
+        # The first date has 20 resolved of 21 captured, then a completely missed day.
+        d=a.chronological_report(self.db,day+2*86400+300)
+        self.assertEqual(len(d),2)
+        self.assertEqual([(r['captured'],r['settled'],r['expected']) for r in d],[(21,20,96),(0,0,96)])
+        self.assertTrue(d[0]['first_recorded_day'])
+        self.assertAlmostEqual(d[0]['brier']['main'],.01)
+        self.assertEqual(d[1]['brier'],{})
+        self.assertEqual(a.chronological_report(self.db,day+3600),[])
+        self.assertEqual(len(a.chronological_report(self.db,day+10*86400)),7)
+
     def test_retry_budget_limits_unavailable_results(self):
         for i in range(10):a.record(self.db,a.sample(tick(i),STATS))
         feed=Mock();feed.final.return_value=None

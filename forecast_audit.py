@@ -1,5 +1,6 @@
 """Independent, paper-only forecast quality audit. Never feeds trading logic."""
 import math
+from datetime import datetime, timezone
 import queue
 import re
 import sqlite3
@@ -14,6 +15,8 @@ TOLERANCE = 12
 MODELS = ('main', 'practice', 'earlier', 'midpoint')
 RETRY_SECONDS = 60
 MAX_RETRY_AGE = 7 * 86400
+DAY_SECONDS = 86400
+DAILY_MIN_SETTLED = 20
 
 
 def probability(x):
@@ -49,6 +52,7 @@ def setup(db):
             CHECK(closes-opened=900), CHECK(observed>=opened+300 AND observed<opened+312),
             CHECK(main BETWEEN 0 AND 1 AND practice BETWEEN 0 AND 1 AND earlier BETWEEN 0 AND 1 AND midpoint BETWEEN 0 AND 1))''')
         db.execute('CREATE INDEX IF NOT EXISTS audit_due ON forecast_observations(outcome,next_check)')
+        db.execute('CREATE INDEX IF NOT EXISTS audit_opened ON forecast_observations(opened)')
 
 
 def record(db, item):
@@ -76,13 +80,39 @@ def resolve(db, feed, now):
     return len(due)
 
 
+def chronological_report(db, now):
+    """Fixed completed UTC days; include empty days after collection begins."""
+    last_day = int(now // DAY_SECONDS) * DAY_SECONDS
+    (first_opened,) = db.execute('SELECT MIN(opened) FROM forecast_observations').fetchone()
+    if first_opened is None:
+        return []
+    first_day = int(first_opened // DAY_SECONDS) * DAY_SECONDS
+    start = max(first_day, last_day - 7 * DAY_SECONDS)
+    rows = []
+    errors = ','.join(f'AVG(({key}-outcome)*({key}-outcome))' for key in MODELS)
+    for day in range(start, last_day, DAY_SECONDS):
+        end = day + DAY_SECONDS
+        captured, settled, *scores = db.execute(
+            f'SELECT COUNT(*), COUNT(outcome), {errors} '
+            'FROM forecast_observations WHERE opened>=? AND opened<? AND closes<=?',
+            (day, end, end)).fetchone()
+        rows.append({
+            'date': datetime.fromtimestamp(day, timezone.utc).date().isoformat(),
+            'captured': captured, 'settled': settled, 'expected': 96,
+            'first_recorded_day': day == first_day,
+            'brier': dict(zip(MODELS, scores)) if settled >= DAILY_MIN_SETTLED else {},
+        })
+    return rows
+
+
 def summary(db, now):
     """Historical aggregates only; no current-window prediction is published."""
     total,settled,expired=db.execute('''SELECT COUNT(*),COUNT(outcome),COALESCE(SUM(outcome IS NULL AND closes<?),0)
         FROM forecast_observations''',(now-MAX_RETRY_AGE,)).fetchone()
     output={'state':'collecting' if not settled else 'measured','captured':total,'settled':settled,
             'unresolved':total-settled,'expired_unresolved':expired,'checkpoint_seconds':CHECKPOINT,
-            'updated':now,'models':{}}
+            'updated':now,'models':{},'chronological':chronological_report(db,now),
+            'daily_min_settled':DAILY_MIN_SETTLED}
     if not settled:return output
     for key in MODELS:
         # Keys are fixed identifiers, not user input.
