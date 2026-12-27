@@ -64,6 +64,13 @@ const Live = (() => {
   return lanes.every(k=>Number.isInteger(a.lanes[k]?.round_entries)&&a.lanes[k].round_entries>=0)
     ?lanes.reduce((p,k)=>p+a.lanes[k].round_entries,0):null;
  }
+ function recordedTrade(l,ok,t){
+  const q=l?.trade;
+  if(!ok||!q||!t||!num(q.entered)||q.entered<t.opened||q.entered>t.at||!num(q.price))return null;
+  return {entered:q.entered,price:q.price,kind:q.kind==='exploration'?'Exploratory':'Strict setup',
+          closed:num(q.exited)&&q.exited>=q.entered&&q.exited<=t.at&&num(q.pnl),
+          side:q.side==='UP'||q.side==='DOWN'?q.side:'',pnl:q.pnl};
+ }
  function activityText(l,ok){
   if(!ok)return 'Data paused';
   if(l.window?.open>0||l.trade&&l.trade.exited==null)return 'Simulation open';
@@ -113,7 +120,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -124,7 +131,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
+ const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'tv',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -377,6 +384,14 @@ if(typeof document!=='undefined') (()=>{
    const r=el('div','','study-row'),top=el('div','','lineup');
    top.append(el('strong',names[k]),el('span',Live.activityText(l,current),'study-status'));
    r.append(top);
+   const q=Live.recordedTrade(l,current,d.last_tick);
+   if(q){
+    const recorded=q.closed?'Last completed paper entry':'Recorded paper entry';
+    row(r,recorded,cents(q.price),'','detail');
+    sub(r,q.kind+' · '+et(q.entered,true)+' ET'+(q.closed&&q.side?' · '+q.side:''));
+    if(q.closed)row(r,'Closed simulated result',net(q.pnl),color(q.pnl),'detail');
+    else sub(r,'Open simulation · no realized result yet');
+   }else if(current)sub(r,'No paper entry recorded this window.');
    if(current){
     const w=l.window;
     if(w&&Number.isInteger(w.closed)&&Number.isInteger(w.open)){
