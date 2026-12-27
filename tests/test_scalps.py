@@ -184,3 +184,20 @@ class Scalps(TestCase):
             self.tick(23)
             self.assertEqual(self.card()["state"],"Loss limit")
             self.assertIsNone(self.card()["open"])
+
+    def test_equity_uses_closed_ledger_and_exact_loss_counts(self):
+        # Read-only reporting over a long, independent synthetic ledger.
+        with self.db:
+            for i in range(401):
+                pnl = (-50,0,100)[i % 3]
+                entry_fee,exit_fee=100,100
+                self.db.execute('''INSERT INTO scalps(lane,market,opened,closes,side,signal,signal_ask,entered,ask,price,entry_fee,
+                    exited,exit_price,exit_fee,pnl,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    ('trend','KXBTC15M-SAMPLE'+str(i),T+i*900,T+(i+1)*900,'UP',T+i*900+20,5000,T+i*900+23,
+                     5000,5100,entry_fee,T+i*900+30,5100+entry_fee+exit_fee+pnl,exit_fee,pnl,'Synthetic test'))
+        d=s.report(self.db,A);trend=d['lanes']['trend'];curve=d['equity']['trend']
+        self.assertEqual((trend['closed'],trend['wins'],trend['losses'],trend['flat']),(401,133,134,134))
+        self.assertEqual(curve[0],[0,0.0]);self.assertEqual(curve[-1],[401,trend['pnl']]);self.assertLessEqual(len(curve),162)
+        self.assertEqual(d['equity']['reversal'],[[0,0.0]])
+        self.assertEqual(d['lanes']['consensus']['closed'],0)
+        self.assertEqual(s.report(self.db,A)['equity']['trend'],curve)

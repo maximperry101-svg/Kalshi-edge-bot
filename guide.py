@@ -125,7 +125,7 @@ def export(detail, now):
         if data.get("scalps"):
             def unmark(r):
                 return dict(r,mark=None) if r else None
-            data["scalps"] = dict(
+            data["scalps"] = dict(data["scalps"],
                 lanes={k:dict(v,state="Waiting",open=unmark(v["open"])) for k,v in data["scalps"]["lanes"].items()},
                 recent=[unmark(r) for r in data["scalps"]["recent"]])
     return data

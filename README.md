@@ -89,3 +89,21 @@ continues with its existing file and rule. The observer only reads status.
   in `opening`. The phone view at `/opening` compares actual win rates with
   the 51% goal and the fee-inclusive break-even rate. The goal is descriptive.
   No strategy is promoted automatically. `replay.py` is the legacy V10 replay.
+
+## Paper dashboard: activity and performance
+
+The BTC proxy and UP midpoint chart show only sampled market observations. Tap
+or drag to pin a reading, use arrow keys to inspect nearby observations, and
+select Latest to unpin. The three activity rails use the same exchange window
+with their own ET axis: arrows are recorded simulated UP/DOWN entries, diamonds
+are exits. Tap a marker or a recent trade to inspect recorded amounts and exit
+reason. Previous-market entries never appear on the current activity rails.
+
+Team cards separate closed realized net (after modeled fees and slippage), wins,
+losses and exact break-even counts from open marks. Tap a card to filter the
+recent tape. Performance shows separate cumulative curves indexed by number of
+closed trades; they are read from the full SQLite ledger, sampled to at most 162
+points per lane, and never combined or inferred from the 18-item tape. Stale
+feeds hide live charts and marks but retain historical results. No trade logic,
+limits, order access, or position state was changed. Simulated performance does
+not predict live fills or profits.

@@ -28,13 +28,17 @@
    <div><div class="label">Time left</div><strong id="clock">—:—</strong></div>
   </div>
   <div class="lineup"><b id="gap">Waiting for data</b><span id="change"></span></div>
-  <div class="plot" id="plot">
+  <div class="lineup charthead"><span class="kicker">15-MINUTE MARKET · ET</span><button id="latest" class="view-btn" type="button" aria-pressed="true">Latest</button></div>
+  <div class="plot" id="plot" tabindex="0" aria-label="Inspect chart readings. Use left and right arrow keys or tap the chart.">
    <svg id="chart" role="img" aria-label="15-minute Bitcoin estimate and contract target"></svg>
-   <div id="empty">Checking the current contract…</div><div id="tip" hidden></div>
+   <div id="empty">Checking the current contract…</div><div id="crosshair" hidden></div><div id="tip" hidden></div>
   </div>
   <div class="lineup toggles"><span id="legend">Dashed line · target</span><div class="seg" aria-label="Chart data" role="group"><button id="spot" aria-pressed="true">BTC</button><button id="odds" aria-pressed="false">UP price</button></div></div>
+  <div class="timeline" aria-label="Simulated trades on this contract"><div class="lineup"><div class="label">Paper activity on this contract</div><span class="micro-key">↑ UP · ↓ DOWN · ◆ Exit</span></div>
+    <div id="timeline"></div><div id="tradeDetail" class="trade-detail" hidden></div>
+  </div>
   <div class="call">
-    <div class="lineup"><strong id="read">WAIT</strong><span id="motion">Paper only</span></div>
+    <div class="lineup"><strong id="read">No open team trade</strong><span id="motion">Paper only</span></div>
     <div id="why">Waiting for two fresh readings</div>
     <div id="quick" hidden></div>
   </div>
@@ -45,9 +49,10 @@
   <div class="lineup meta"><span id="spread">No verified book</span><span id="sources">Spot estimate</span></div>
  </section>
  <section class="panel right" aria-label="Paper strategy results">
-  <div class="lineup section-head"><h2>Paper trades</h2><span class="kicker">SIMULATION</span></div>
+  <div class="lineup section-head"><h2>Paper teams</h2><span class="kicker">SIMULATION ONLY</span></div>
   <div id="positions" aria-live="polite"></div>
-  <div class="lineup tabs" role="group" aria-label="Paper trading panels"><button id="tape" aria-pressed="true">Trades</button><button id="compare" aria-pressed="false">Results</button><button id="models" aria-pressed="false">Team</button></div>
+  <div class="lineup tabs" role="group" aria-label="Paper trading panels"><button id="tape" aria-pressed="true">Trades</button><button id="compare" aria-pressed="false">Performance</button><button id="models" aria-pressed="false">Data</button></div>
+  <div id="filters" class="filters" hidden aria-label="Filter recent paper trades"></div>
   <div id="content"></div>
  </section>
 </div>
@@ -55,10 +60,11 @@
  <div class="explain">
   <p><b>UP and DOWN</b> show the current cost to enter one contract at the ask. The bid is the price available to sell. Quotes are sampled and can move before a fill.</p>
   <p><b>BTC estimate</b> is the median of at least three spot sources. Kalshi compares its official final-minute index average with its opening target. Even a fresh estimate can differ. Guide entries stop with 90 seconds left.</p>
-  <p><b>WAIT</b> means no confirmed team entry. Momentum follows a move lasting about 12 and 30 seconds. Reversal looks for a turn near a recent high or low. Team requires the book to agree and an estimated margin above trading costs. These are experiments. No win rate is guaranteed.</p>
-  <p><b>Paper entries</b> require two observations. Each strategy holds one simulated contract at a time and can try up to three times per market with a 20-second pause between trades. A simulated entry pays the ask plus 1¢. An exit receives a later bid less 1¢. Both fills include estimated taker fees.</p>
+  <p><b>No open team trade</b> means the team has no confirmed simulated position on the current market. Momentum follows a move lasting about 12 and 30 seconds. Reversal looks for a turn near a recent high or low. Team requires the book to agree and an estimated margin above trading costs. These are experiments. No win rate is guaranteed.</p>
+  <p><b>The activity lanes</b> show recorded simulated entries (arrows) and exits (diamonds), not predictions. Tap a lane segment or a recent trade to inspect it. Tap or drag the market chart to pin a sampled reading; use Latest to return.
+  </p><p><b>Paper entries</b> require two observations. Each strategy holds one simulated contract at a time and can try up to three times per market with a 20-second pause between trades. A simulated entry pays the ask plus 1¢. An exit receives a later bid less 1¢. Both fills include estimated taker fees.</p>
   <p><b>Paper exits</b> begin at an estimated +4¢ or −12¢ after costs, a signal reversal, a 75-second hold or 65 seconds remaining. The next available quote determines the fill, so losses can be larger. Missed exits wait for the official result. Each strategy has its own $20 cumulative loss limit.</p>
-  <p><b>Results</b> compare selling early and holding the same entries to settlement. Results overlap across strategies. Each net total stands alone. The guide uses public data and cannot place orders.</p>
+  <p><b>Performance</b> uses independent closed-trade totals, including modeled costs. The cumulative curves use closed trade counts (not shared clock times); open positions are excluded. These simulations can lose money and are not live trade advice. Results compare selling early and holding the same entries to settlement. Results overlap across strategies. Each net total stands alone. The guide uses public data and cannot place orders.</p>
   <p id="contract">Waiting for contract details</p>
   <div class="links"><a href="https://help.kalshi.com/en/articles/13823838-crypto-markets" target="_blank" rel="noopener">Settlement rules</a><a href="https://kalshi.com/fee-schedule" target="_blank" rel="noopener">Fees</a></div>
  </div>

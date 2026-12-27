@@ -22,6 +22,7 @@ _pending = {}
 _states = {}
 _window = None
 _last_at = None
+_equity_cache = {}
 
 
 def clear():
@@ -36,6 +37,7 @@ def setup(db):
     global _last_at
     clear()
     _last_at = None
+    _equity_cache.clear()
     db.row_factory = sqlite3.Row
     with db:
         db.execute("""CREATE TABLE IF NOT EXISTS scalps (
@@ -199,6 +201,30 @@ def resolve(db, feed, now):
                        (now, side, side, "Final " + side, market, now))
 
 
+def equity_curve(db, lane, closed, pnl):
+    """Read-only cumulative realized P&L, sampled across all closed trades.
+
+    The last point always equals the full ledger total. Intermediate samples
+    are actual ledger values, not reconstructed from the recent tape. Open
+    positions and other lanes are excluded. Cache until immutable totals change.
+    """
+    key = (id(db), lane, closed, pnl)
+    cached = _equity_cache.get(lane)
+    if cached and cached[0] == key:
+        return cached[1]
+    stride = max(1, math.ceil(closed / 160))
+    points = [[0, 0.0]]
+    if closed:
+        for n, total in db.execute("""WITH ledger AS (
+            SELECT ROW_NUMBER() OVER (ORDER BY exited,id) AS n,
+                   SUM(pnl) OVER (ORDER BY exited,id ROWS UNBOUNDED PRECEDING) AS total
+            FROM scalps WHERE lane=? AND exited IS NOT NULL)
+            SELECT n,total FROM ledger WHERE n % ?=0 OR n=? ORDER BY n""", (lane, stride, closed)):
+            points.append([n, total / DOLLAR])
+    _equity_cache[lane] = (key, points)
+    return points
+
+
 def report(db, ticker, quotes=None):
     """Public USD amounts. Closed totals exclude all open costs and marks."""
     live = bool(_window and _window[0] == ticker and _valid(quotes))
@@ -217,14 +243,14 @@ def report(db, ticker, quotes=None):
                     d["mark"] = sale[3] / DOLLAR
         return d
 
-    lanes = {k: dict(closed=0, wins=0, pnl=0., fees=0., open=None, entries=0,
+    lanes = {k: dict(closed=0, wins=0, losses=0, flat=0, pnl=0., fees=0., open=None, entries=0,
                      state=_states.get(k, "Waiting") if live else "Waiting") for k in LANES}
-    for lane, n, wins, pnl, fees in db.execute("""SELECT lane,COUNT(*),SUM(pnl>0),
+    for lane, n, wins, losses, flat, pnl, fees in db.execute("""SELECT lane,COUNT(*),SUM(pnl>0),SUM(pnl<0),SUM(pnl=0),
             SUM(pnl),SUM(entry_fee+exit_fee) FROM scalps WHERE exited IS NOT NULL GROUP BY lane"""):
-        lanes[lane].update(closed=n, wins=wins, pnl=pnl / DOLLAR, fees=fees / DOLLAR)
+        lanes[lane].update(closed=n, wins=wins, losses=losses, flat=flat, pnl=pnl / DOLLAR, fees=fees / DOLLAR)
     for lane, n in db.execute("SELECT lane,COUNT(*) FROM scalps WHERE market=? GROUP BY lane", (ticker,)):
         lanes[lane]["entries"] = n
     for row in db.execute("SELECT * FROM scalps WHERE exited IS NULL"):
         lanes[row["lane"]]["open"] = trade(row)
     recent = [trade(r) for r in db.execute("SELECT * FROM scalps ORDER BY id DESC LIMIT 18")]
-    return dict(lanes=lanes, recent=recent)
+    return dict(lanes=lanes, recent=recent, equity={k:equity_curve(db,k,v["closed"],v["pnl"]) for k,v in lanes.items()})
