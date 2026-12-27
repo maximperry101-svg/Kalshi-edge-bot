@@ -114,3 +114,26 @@ from collapsed experimental model outputs, hypothetical paper resale math,
 other bot context and per-exchange readings. Model estimates are not historical
 win rates or certainty. Advanced panels retain their open state across refreshes.
 No trading logic or simulated balances change.
+
+## Independent forecast-quality audit
+
+A lightweight research-only worker observes the existing three settlement
+model estimates and the sampled UP midpoint at the same predeclared point
+in each 15-minute market (five minutes after opening, with a 12-second
+capture window). It records at most one fresh, complete observation even if
+no paper trade is made; missed checkpoints are not reconstructed. The worker
+uses a small nonblocking queue, its own `.forecast-audit.sqlite3` database on
+existing storage, and public official-result reads only, bounded to three per
+minute. It starts only in the primary paper service, never in the reviewer.
+
+The Performance panel reports historical aggregate sample counts, Brier error
+(average squared probability error; lower is better), a constant 50% reference,
+a contract-midpoint reference, and optional calibration brackets. Results are
+only scored on finalized exchange outcomes, not spot estimates. No live
+forecast is added, and no audit output enters the paper strategy, sizing,
+training, or order logic. Small samples and missed checkpoints can bias these
+descriptive results. No new AI or paid data service is used. Keep the audit
+database alongside the existing ledgers on redeployments.
+
+See [Paper research notes](PAPER_RESEARCH.md) for the rationale and further
+validation ideas, without increasing trading risk or adding paid data.

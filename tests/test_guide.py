@@ -62,6 +62,18 @@ class GuideTests(TestCase):
             out = self.quote(21+i*3,49486+i*.75,book(ask))
         return out
 
+    def test_independent_audit_receives_observations_without_controlling_trades(self):
+        observer=Mock();observer.snapshot={"state":"collecting","captured":0,"settled":0}
+        self.engine.audit=observer
+        d=self.quote(35,49490,book())
+        observer.offer.assert_called_once()
+        self.assertIs(d["forecast_audit"],observer.snapshot)
+        observer.offer.side_effect=RuntimeError("audit failure")
+        d=self.quote(38,49491,book())
+        self.assertIn("scalps",d)
+        with patch.object(guide.legacy,"WATCH_URL",""),patch.object(guide,"PUBLIC",d):
+            self.assertEqual(guide.export(False,T+38)["forecast_audit"],observer.snapshot)
+
     def test_two_real_signals_and_paired_official_hold_comparison(self):
         data = self.ramp(33)
         lane = data["scalps"]["lanes"]["trend"]

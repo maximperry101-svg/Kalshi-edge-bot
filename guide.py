@@ -17,6 +17,7 @@ import requests
 import bot10 as legacy
 import bot11 as baseline
 import context_feed
+import forecast_audit
 import opening
 import paper_lab
 import scalps
@@ -114,7 +115,7 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now)
@@ -174,8 +175,9 @@ class H(BaseHTTPRequestHandler):
 
 
 class Engine:
-    def __init__(self, db, old, feed, now):
+    def __init__(self, db, old, feed, now, audit=None):
         self.db,self.old,self.feed = db,old,feed
+        self.audit = audit
         self.start = baseline.setup(db, now)
         scalps.setup(db)
         self.team = team.Team()
@@ -207,7 +209,8 @@ class Engine:
                     prior_n=self.previous_model[2],paired=self.paired,
                     dip=dict(self.archive["dip"],bets=self.earlier["dip"]),
                     history=list(self.team.data) if ticker else [],
-                    context=context(ticker,now),scalps=scalps.report(self.db,ticker,book))
+                    context=context(ticker,now),scalps=scalps.report(self.db,ticker,book),
+                    forecast_audit=self.audit.snapshot if self.audit is not None else None)
         return data
 
     def step(self, clock=time.time):
@@ -217,6 +220,10 @@ class Engine:
         if not 0 <= now-at <= 3 or now>=window[2] or (book and not 0 <= now-bt <= 4):
             raise Waiting("Waiting for a fresh quote")
         tick,read,parts = self.team.update(window,target,at,feeds,book,self.model,self.previous_model)
+        if self.audit is not None:
+            # Nonblocking observation only. This result is never used by a signal.
+            try:self.audit.offer(tick,read)
+            except Exception as exc:print("Forecast audit capture paused",type(exc).__name__,flush=True)
         reasons = (read["reason"],)*2
         if book:
             # Exits continue during the entry cutoff, even with no votes.
@@ -262,10 +269,12 @@ def main():
     print("EDGE",BUILD,"primary paper-only · /guide · /status",flush=True)
     threading.Thread(target=opening.run,args=(legacy.DB+".opening.sqlite3",),daemon=True).start()
     threading.Thread(target=background,daemon=True).start()
+    audit=forecast_audit.Observer()
+    threading.Thread(target=audit.run,args=(baseline.ROUND_DB+".forecast-audit.sqlite3",),daemon=True).start()
     with (closing(sqlite3.connect(baseline.ROUND_DB,timeout=3)) as db,
           closing(sqlite3.connect(legacy.DB,timeout=3)) as old,
           requests.Session() as session, ThreadPoolExecutor(max_workers=6) as pool):
-        engine = Engine(db,old,LiveFeed(session,pool),time.time())
+        engine = Engine(db,old,LiveFeed(session,pool),time.time(),audit=audit)
         print("EDGE prior counts",[(k,v["settled"]) for k,v in engine.archive.items()],flush=True)
         previous = None
         last_log = 0

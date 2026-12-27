@@ -231,6 +231,26 @@ if(typeof document!=='undefined') (()=>{
  const row=(host,k,v,cls='',kind='row')=>{const r=el('div','',kind);r.append(el('span',k),el('b',v,cls));host.append(r)};
  const sub=(host,t)=>host.append(el('p',t,'sub'));
  const br=host=>{const b=el('div','','br');host.append(b);return b};
+ function forecastQuality(host,a){
+  const box=el('section','','info-card');box.append(el('h3','Forecast quality · paper research'),el('p','A separate auditor records one observation per market at a fixed checkpoint, even when no paper trade occurs. Results appear only after official settlement.','info-note'));host.append(box);
+  if(!a||a.state==='starting'){sub(box,'Auditor starting.');return;}
+  if(a.state==='unavailable')sub(box,'Audit worker unavailable · last recorded history only.');
+  if(!Number.isInteger(a.captured)||!Number.isInteger(a.settled))return;
+  row(box,'Captured markets',String(a.captured));row(box,'Officially resolved',String(a.settled));
+  if(a.unresolved)row(box,'Still unresolved',String(a.unresolved));
+  if(!a.settled){sub(box,'Waiting for the first resolved market. No accuracy estimate yet.');return;}
+  const labels={main:'Main model',practice:'Practice blend',earlier:'Earlier model',midpoint:'Market midpoint (reference)'};
+  const score=x=>num(x)&&x>=0&&x<=1?x.toFixed(3):'—';
+  box.append(el('p','Average squared forecast error (Brier score). 0 = perfect; 1 = worst. Lower is better for these observations, not a measure of trading profit.','info-note'));
+  for(const k of Object.keys(labels)){const m=a.models?.[k];if(m?.count===a.settled)row(box,labels[k],score(m.brier));}
+  row(box,'Always 50% (reference)',score(a.flat_baseline_brier));
+  if(a.settled<50)box.append(el('p','Small sample. This is not enough evidence to draw strong conclusions.','warn'));
+  const more=el('details','','info-advanced');more.open=state.marketDetails.has('audit');more.addEventListener('toggle',()=>{if(more.open)state.marketDetails.add('audit');else state.marketDetails.delete('audit')});
+  more.append(el('summary','What calibration means'));const body=el('div','','info-advanced-body');
+  body.append(el('p','The table compares average model estimates with the frequency of actual UP outcomes. It is historical, not a signal for a future market. Each bracket can have very few observations.','info-note'));
+  for(const k of Object.keys(labels)){const bins=a.models?.[k]?.bins;if(!Array.isArray(bins)||!bins.length)continue;const card=br(body);card.append(el('strong',labels[k]));for(const b of bins){if(!Number.isInteger(b.count)||b.count<1)continue;row(card,pc(b.average_forecast)+' forecast · '+b.count+' markets',pc(b.observed_up)+' finished UP','','detail');}}
+  more.append(body);box.append(more);
+ }
  function paper(d,ok){
   const pos=$('positions'),host=$('content');
   const filters=$('filters');pos.replaceChildren();host.replaceChildren();filters.replaceChildren();filters.hidden=state.tab!=='tape';
@@ -269,6 +289,7 @@ if(typeof document!=='undefined') (()=>{
    sub(host,'Recent recorded entries and exits. Select an event to inspect details. These are simulated fills, not recommendations.');
   }else if(state.tab==='compare'){
    equity(host,s);
+   forecastQuality(host,d.forecast_audit);
    for(const k of lanes){
     const a=s.lanes[k],p=d.paired?.[k],r=br(host);
     row(r,names[k],a.closed?dollars(a.pnl):'No exits',color(a.pnl));
