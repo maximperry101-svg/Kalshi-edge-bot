@@ -122,3 +122,14 @@ test('recorded active paper entry is shown only for the current fresh window',()
  assert.equal(Live.recordedTrade(l,true,t).closed,true);
  assert.equal(Live.recordedTrade(l,true,{...t,opened:t.at}),null);
 });
+
+test('active tape filters recorded rows, not strict ledger; progress uses realized net',()=>{
+ const a={lanes:{trend:{closed:2,wins:1,losses:1,flat:0,net:-.1},reversal:{closed:0,wins:0,net:0},consensus:{closed:0,wins:0,net:0}},
+   equity:{trend:[[0,0],[1,.2],[2,-.1]]},
+   recent:[{id:1,lane:'trend',entered:1000,price:.5,pnl:.2,exited:1005},{id:2,lane:'reversal',entered:1030,price:.6,pnl:null,exited:null},{id:3,lane:'trend',entered:1040,price:.4,pnl:-.3,exited:1050},{id:4,lane:'bogus',entered:1050,price:.2}]};
+ assert.deepEqual(Live.activeRecords(a,'all').map(q=>q.id),[3,2,1]);
+ assert.deepEqual(Live.activeRecords(a,'trend').map(q=>q.id),[3,1]);
+ assert.equal(Live.activeRecords(a,'reversal')[0].pnl,null);
+ const s=Live.activeScores(a);assert.equal(s.lanes.trend.pnl,-.1);
+ assert.deepEqual(Live.curve(s.lanes.trend,s.equity.trend),a.equity.trend);
+});
