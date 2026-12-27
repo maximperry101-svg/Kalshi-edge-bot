@@ -281,6 +281,38 @@ if(typeof document!=='undefined') (()=>{
   }
   more.append(body);box.append(more);
  }
+ function trials(host,f,ok){
+  const box=el('section','','info-card');host.append(box);
+  box.append(el('h3','Learning trials · paper only'));
+  if(!f?.lanes){sub(box,'Trials unavailable');return}
+  sub(box,'Each trial compares selling early with holding the same contract. After '+f.minimum+' resolved markets, it chooses an exit or skips before seeing the outcome.');
+  for(const k of ['consensus','reversal','trend']){
+   const a=f.lanes[k],r=br(box);
+   if(!a)continue;
+   row(r,({trend:'Momentum · breakout',reversal:'Reversal · retest',consensus:'Team · settlement'})[k],a.n+' resolved');
+   if(ok&&f.state?.[k])sub(r,f.state[k]);
+   if(a.n){
+    row(r,'Quick · '+a.quick_wins+'/'+a.n+' wins',net(a.quick),color(a.quick),'detail');
+    row(r,'Hold · '+a.hold_wins+'/'+a.n+' wins',net(a.hold),color(a.hold),'detail');
+   }
+   if(a.n<f.minimum)sub(r,(f.minimum-a.n)+' more results before selection');
+   else if(!a.selected&&!a.skipped)sub(r,'Ready for first forward decision');
+   else{
+    row(r,'Selected · '+(a.selected?a.wins+'/'+a.selected+' wins':'all skipped'),a.selected?net(a.net):'No trades',color(a.net));
+    sub(r,'Last resolved choice · '+a.last+' · based on '+a.trained+' earlier markets');
+    sub(r,a.skipped+' skipped. On these same post-training opportunities, always selling early earned '+net(a.benchmark_quick)+' and always holding earned '+net(a.benchmark_hold)+'.');
+   }
+  }
+  sub(box,'One contract per trial per market. Only finalized markets count. Skips earn zero. Small samples can mislead. Trials stay separate from lifetime totals.');
+  box.append(el('h3','Why Team waits'));
+  for(const [title,counts] of [['Original',f.original],['Trial',f.trial]]){
+   const ranked=Object.entries(counts||{}).sort((a,b)=>b[1]-a[1]);
+   if(!ranked.length)continue;
+   const r=br(box);row(r,title,ranked.reduce((s,x)=>s+x[1],0)+' checks');
+   for(const [key,n] of ranked.slice(0,3))row(r,key,String(n),'','detail');
+  }
+  sub(box,'Most frequent signal checks since restart. These include repeat quotes and checks during open trades.');
+ }
  function paper(d,ok){
   const pos=$('positions'),host=$('content');
   const filters=$('filters');pos.replaceChildren();host.replaceChildren();filters.replaceChildren();filters.hidden=state.tab!=='tape';
@@ -299,10 +331,14 @@ if(typeof document!=='undefined') (()=>{
    card.append(bar,el('small',score.closed?pc(score.rate)+' profitable · '+score.closed+' closed':'No closed trades'));
    card.append(el('small',score.losses===null?score.wins+' wins / '+score.nonwins+' other':score.wins+' W · '+score.losses+' L'+(score.flat?' · '+score.flat+' flat':'')));
    if(ok&&Number.isInteger(a.entries))card.append(el('small',a.entries+'/3 recorded this market'));
+   if(k==='consensus'&&d.forward?.lanes?.consensus){
+    const trial=d.forward.lanes.consensus;
+    card.append(el('small','Trial · '+trial.n+' resolved'+(ok&&d.forward.state?.consensus?' · '+d.forward.state.consensus:'')));
+   }
    if(ok&&current&&num(o.mark))card.append(el('small','Open mark '+dollars(o.mark)+' (unrealized)'));
    grid.append(card);
   }
-  pos.append(el('p','Independent lifetime paper results. Tap a team to inspect its trades. Open marks are not realized profit.','team-foot'));
+  pos.append(el('p','One contract per trade. Performance shows separate learning trials. Tap a team to inspect its trades. Open marks are not realized profit.','team-foot'));
   if(state.tab==='tape'){
    for(const k of ['all',...lanes]){const b=el('button',k==='all'?'All teams':names[k]);b.type='button';b.setAttribute('aria-pressed',String(state.filter===k));b.onclick=()=>{state.filter=k;state.selected=null;state.key='';render()};filters.append(b);}
    const trades=s.recent.filter(q=>q&&lanes.includes(q.lane)&&(state.filter==='all'||q.lane===state.filter));
@@ -318,12 +354,18 @@ if(typeof document!=='undefined') (()=>{
    }
    sub(host,'Recent recorded entries and exits. Select an event to inspect details. These are simulated fills, not recommendations.');
   }else if(state.tab==='compare'){
+   trials(host,d.forward,ok);
    equity(host,s);
    forecastQuality(host,d.forecast_audit);
    for(const k of lanes){
     const a=s.lanes[k],p=d.paired?.[k],r=br(host);
     row(r,names[k],a.closed?dollars(a.pnl):'No exits',color(a.pnl));
     row(r,a.wins+' wins / '+a.closed+' closed',cents(a.fees)+' fees','','detail');
+    if(num(a.gross)&&a.closed){
+     row(r,'Before fees & slippage',net(a.gross),color(a.gross),'detail');
+     row(r,'Avg win / loss',net(a.avg_win)+' / '+net(a.avg_loss),'','detail');
+     row(r,a.markets+' markets · avg net per trade',net(a.pnl/a.closed),color(a.pnl),'detail');
+    }
     if(p){row(r,p.count+' matched · '+p.markets+' markets','Early '+net(p.scalp),'','detail');
      row(r,'Held '+net(p.hold),'Difference '+net(p.scalp-p.hold),color(p.scalp-p.hold),'detail')}
    }

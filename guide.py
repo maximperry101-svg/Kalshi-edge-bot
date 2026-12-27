@@ -18,13 +18,14 @@ import bot10 as legacy
 import bot11 as baseline
 import context_feed
 import forecast_audit
+import forward_lab
 import opening
 import paper_lab
 import scalps
 import team
 from live_feed import LiveFeed, Waiting
 
-BUILD = "16.0"
+BUILD = "16.1"
 HERE = Path(__file__).parent
 PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
           "guide":{"reason":"Starting Edge"}, "history":[]}
@@ -115,7 +116,7 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now)
@@ -123,6 +124,8 @@ def export(detail, now):
         reason = "Waiting for a new contract" if t and now>=t["closes"] else (
             "Price feed delayed" if t else s["guide"]["reason"])
         data.update(last_tick={},history=[],guide={"reason":reason},context={})
+        if data.get("forward"):
+            data["forward"] = dict(data["forward"],state={})
         if data.get("scalps"):
             def unmark(r):
                 return dict(r,mark=None) if r else None
@@ -181,6 +184,11 @@ class Engine:
         self.start = baseline.setup(db, now)
         scalps.setup(db)
         self.team = team.Team()
+        self.lab = None
+        try:
+            self.lab = forward_lab.Lab(db)
+        except Exception as exc:
+            print("Trial unavailable", type(exc).__name__, flush=True)
         self.next_final = 0
         self.archive,self.earlier,self.previous_model = historical(old,feed)
         self.model = baseline.training(db)
@@ -194,7 +202,13 @@ class Engine:
             self.archive,self.earlier,self.previous_model = historical(self.old,self.feed)
         baseline.resolve(self.db,self.feed,now)
         scalps.resolve(self.db,self.feed,now)
-        team.score_holds(self.db,self.feed,now)
+        team.score_holds(self.db,self.feed,now,trials=self.lab is not None)
+        if self.lab:
+            try:
+                self.lab.settle(now)
+            except Exception as exc:
+                print("Trial settlement paused",type(exc).__name__,flush=True)
+                self.lab = None
         self.paired = team.paired(self.db)
         self.model = baseline.training(self.db)
         self.next_final = now+15
@@ -206,6 +220,7 @@ class Engine:
             data["comparison"][key]["max_drawdown"] = drawdown(self.db,lane)
         # Old results and their training set stay distinct from new entries.
         data.update(bot="Kalshi Edge Bot V16",build=BUILD,guide=read,earlier=self.earlier,
+                    forward=self.lab.report() if self.lab else None,
                     prior_n=self.previous_model[2],paired=self.paired,
                     dip=dict(self.archive["dip"],bets=self.earlier["dip"]),
                     history=list(self.team.data) if ticker else [],
@@ -228,6 +243,12 @@ class Engine:
         if book:
             # Exits continue during the entry cutoff, even with no votes.
             scalps.step(self.db,*window,at,book,read["votes"])
+            if self.lab:
+                try:
+                    self.lab.tick(window,target,self.team.recent,read,book)
+                except Exception as exc:
+                    print("Trial paused",type(exc).__name__,flush=True)
+                    self.lab = None
             if read["ready"] and len(self.team.recent)>=12:
                 try:
                     reasons = self.team.confirm.check(self.db,window,at,tick["fair_up"],book,
@@ -239,10 +260,16 @@ class Engine:
                 self.team.confirm.clear()
                 if read["ready"]:
                     reasons = ("Collecting 12 observations",)*2
+        elif self.lab:
+            self.lab.pending.clear()
+            self.lab.state.clear()
         return self.report(tick,read,reasons,book,clock())
 
     def waiting(self,msg):
         self.team.reset()
+        if self.lab:
+            self.lab.pending.clear()
+            self.lab.state.clear()
         return self.report({}, {"reason":msg}, (msg,)*2, None, time.time())
 
 

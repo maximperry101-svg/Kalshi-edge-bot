@@ -134,3 +134,35 @@ database alongside the existing ledgers on redeployments.
 
 See [Paper research notes](PAPER_RESEARCH.md) for the rationale and further
 validation ideas, without increasing trading risk or adding paid data.
+
+## V16.1 forward comparisons
+
+Open Performance on the Railway guide. Original paper teams retain their rules,
+limits and history. The Team card also reports the separate settlement trial.
+Check counts are observations since restart, including repeated signals.
+The trial ledger is forward_v1 in the existing Round 2 database. It uses the
+same finalized exchange results as the original paired comparison.
+
+* Momentum requires an aligned book and a break of the older range. Reversal
+  requires a prior extreme 24–120 seconds back, a return within $4 in the last
+  3–18 seconds and at least a $4 bounce away, mirrored for resistance. Both
+  need 60 seconds of continuous history and the original corresponding vote.
+* Team tests a settlement hypothesis with an aligned move, book confirmation,
+  the original 12¢ disagreement cap, and a forecast above entry cost including
+  one fee, 1¢ slippage and 2¢ buffer. This is an experimental threshold.
+* Trials require spread ≤2¢, available size, two checks 1–7 seconds apart
+  and at most 1¢ deterioration. Each records at most one contract per market.
+  A prior unresolved observation or insufficient reserve against a $20 loss
+  limit in any of the three trial paths blocks another entry for that lane.
+* Score the original quick exit thresholds with the trial's own reversal vote
+  against holding to settlement. Record a choice before the outcome. Observe
+  for 20 resolved markets per trial. Then use at most 60 prior resolved pairs
+  per lane. Rank each exit by mean net minus 1.64 sample standard errors.
+  Skip when both scores are nonpositive. This penalty is a heuristic, not a
+  confidence guarantee. Serial dependence and repeated selection matter.
+  Continue both hypothetical measurements on skips to avoid selective labels.
+  Compare selected net (zero on skips) against each fixed exit on the same
+  post-warmup opportunities. The policy adapts exit selection only.
+* The trials never submit orders, raise stakes or auto-replace original teams.
+  Independent totals overlap. Fees use the existing multiplier-one assumption.
+  Neither the short sample nor a winning simulation proves future profitability.

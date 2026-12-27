@@ -147,13 +147,17 @@ class Team:
         return finish("Turn and book agree" if pivot else "Trend and book agree")
 
 
-def score_holds(db, feed, now):
+def score_holds(db, feed, now, trials=False):
     """Compare the exact same entries with holding to the official result."""
     with db:
         db.execute("""CREATE TABLE IF NOT EXISTS scalp_outcomes (
                   market TEXT PRIMARY KEY, side TEXT NOT NULL, resolved REAL NOT NULL)""")
-    due = db.execute("""SELECT DISTINCT s.market FROM scalps s LEFT JOIN scalp_outcomes o
-                      USING(market) WHERE o.market IS NULL AND s.closes<=? LIMIT 6""",(now,)).fetchall()
+    sources = "SELECT market,closes FROM scalps"
+    if trials:
+        sources += " UNION ALL SELECT market,closes FROM forward_v1 WHERE hold IS NULL"
+    due = db.execute(f"""SELECT s.market FROM ({sources}) s LEFT JOIN scalp_outcomes o
+                      USING(market) WHERE o.market IS NULL AND s.closes<=?
+                      GROUP BY s.market ORDER BY MAX(s.closes) DESC LIMIT 6""",(now,)).fetchall()
     for (ticker,) in due:
         try:
             result=feed.final(ticker)

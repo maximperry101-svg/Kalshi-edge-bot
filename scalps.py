@@ -252,5 +252,12 @@ def report(db, ticker, quotes=None):
         lanes[lane]["entries"] = n
     for row in db.execute("SELECT * FROM scalps WHERE exited IS NULL"):
         lanes[row["lane"]]["open"] = trade(row)
+    for lane, gross, won, lost, markets in db.execute("""
+        SELECT lane,SUM(COALESCE(bid,exit_price)-ask),SUM(MAX(pnl,0)),SUM(MIN(pnl,0)),
+               COUNT(DISTINCT market) FROM scalps WHERE exited IS NOT NULL GROUP BY lane"""):
+        a = lanes[lane]
+        a.update(gross=gross/DOLLAR, markets=markets,
+                 avg_win=won/DOLLAR/a["wins"] if a["wins"] else None,
+                 avg_loss=lost/DOLLAR/a["losses"] if a["losses"] else None)
     recent = [trade(r) for r in db.execute("SELECT * FROM scalps ORDER BY id DESC LIMIT 18")]
     return dict(lanes=lanes, recent=recent, equity={k:equity_curve(db,k,v["closed"],v["pnl"]) for k,v in lanes.items()})
