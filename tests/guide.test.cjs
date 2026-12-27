@@ -69,3 +69,10 @@ test('market readings describe observed moves in the correct unit',()=>{
  assert.equal(Live.describeMove(0).text,'Unchanged');
  assert.equal(Live.describeMove(.000001,'contract').text,'Unchanged');
 });
+
+test('window recap uses only completed same-market simulations and realized net',()=>{
+ const d=packet(),t=d.last_tick,base={lane:'trend',side:'UP',market:t.market,entered:1020};
+ d.scalps.recent=[{...base,id:1,exited:1040,pnl:.07},{...base,id:2,exited:1050,pnl:-.12},{...base,id:3,exited:1055,pnl:0},{...base,id:4,exited:null,pnl:null,mark:.8},{...base,id:5,exited:1070,pnl:.5},{...base,id:6,exited:1030,pnl:NaN},{...base,id:7,market:'KXBTC15M-OLD',exited:1040,pnl:1},{...base,id:8,exited:1010,pnl:-1}];
+ const r=Live.windowResults(d,'trend');assert.deepEqual(r.completed.map(q=>q.id),[1,2,3]);assert.equal(r.wins,1);assert.equal(r.losses,1);assert.equal(r.flat,1);assert.ok(Math.abs(r.pnl+.05)<1e-10);
+ assert.equal(Live.windowResults(d,'reversal').pnl,null);
+});
