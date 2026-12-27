@@ -107,3 +107,10 @@ points per lane, and never combined or inferred from the 18-item tape. Stale
 feeds hide live charts and marks but retain historical results. No trade logic,
 limits, order access, or position state was changed. Simulated performance does
 not predict live fills or profits.
+
+The **Market info** tab explains past BTC price changes in dollars and
+contract midpoint changes in cents. It separates the source/quote context
+from collapsed experimental model outputs, hypothetical paper resale math,
+other bot context and per-exchange readings. Model estimates are not historical
+win rates or certainty. Advanced panels retain their open state across refreshes.
+No trading logic or simulated balances change.

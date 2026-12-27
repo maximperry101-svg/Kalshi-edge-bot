@@ -58,6 +58,13 @@ const Live = (() => {
   else if(lane.state==='Window limit')reason='Team finished three trades this window';
   return {ok:true,title,side,reason,left};
  }
+ function describeMove(value,unit='btc'){
+  if(!num(value))return {text:'Not enough readings yet',tone:''};
+  const rounded=unit==='contract'?Math.round(Math.abs(value)*10000)/100:Math.round(Math.abs(value)*100)/100;
+  if(rounded===0)return {text:'Unchanged',tone:''};
+  const amount=unit==='contract'?Number(rounded.toFixed(2))+'¢':cash(rounded);
+  return {text:(value>0?'Rose ':'Fell ')+amount,tone:color(value)};
+ }
  function currentTrades(d){
   const t=d?.last_tick;if(!t||!Array.isArray(d?.scalps?.recent))return [];
   return d.scalps.recent.filter(q=>q&&lanes.includes(q.lane)&&['UP','DOWN'].includes(q.side)&&q.market===t.market&&
@@ -75,7 +82,7 @@ const Live = (() => {
   if(points[0][0]!==0||points[0][1]!==0||points.at(-1)[0]!==s.closed||Math.abs(points.at(-1)[1]-(s.pnl??0))>1e-6)return [];
   return points;
  }
- return {validate,display,currentTrades,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {validate,display,describeMove,currentTrades,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -86,7 +93,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null};
+ const state={d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -282,26 +289,42 @@ if(typeof document!=='undefined') (()=>{
    }catch{}
    sub(host,'The older studies and local practice keep their own balances. Synthetic outcomes never influence live prices.');
   }else{
-   const g=d.guide,t=d.last_tick;
-   if(ok){
-    row(host,'12s spot move',dollars(g.change),color(g.change));
-    row(host,'30s spot move',dollars(g.swing),color(g.swing));
-    row(host,'12s UP midpoint',net(g.flow),color(g.flow));
-    row(host,'UP profitable bid',cents(t.yes_exit));
-    row(host,'DOWN profitable bid',cents(t.no_exit));
-    sub(host,'Minimum whole-cent resale bids for a new one-contract paper entry with modeled fees and slippage.');
-    const h=d.context?.hourly;
-    row(host,'Hourly paper trend',h?.state==='fresh'?({BUY:'Rising',SELL:'Falling',HOLD:'Neutral'}[h.signal]):'Waiting');
-    const lab=d.context?.lab;
-    row(host,'Separate paper lab',lab?.latest?.[0]?.side||(lab?.state==='online'?'No match':'Unavailable'));
-    sub(host,'Background context only. Slower feeds do not vote on a scalp.');
-    row(host,'Main model · UP',pc(g.reference));
-    row(host,'Practice blend · UP',pc(g.practice));
-    row(host,'Earlier model · UP',pc(g.prior));
-    sub(host,'These estimates predict the finish, not a quick resale. They use the same prices and count as one view.');
-    for(const [name,p] of Object.entries(t.feeds))row(host,name,cash(p));
-   }else sub(host,'Market readings are hidden until the feed is fresh.');
+   if(ok)marketInfo(host,d);
+   else sub(host,'Live market details are paused until fresh readings arrive. Previous paper results remain available in Performance.');
   }
+ }
+ function marketInfo(host,d){
+  const g=d.guide,t=d.last_tick;
+  const head=el('div','','market-explain');head.append(el('h3','Market snapshot'),el('p','What has already changed. Not a forecast or a trading recommendation.','info-note'));host.append(head);
+  const section=(title,description)=>{const card=el('section','','info-card');card.append(el('h3',title),el('p',description,'info-note'));host.append(card);return card};
+  const move=section('Bitcoin price movement','Changes in the estimated BTC price, not dollars won or lost by a bot.');
+  for(const [label,value] of [['Past 12 seconds',g.change],['Past 30 seconds',g.swing]]){
+   const m=Live.describeMove(value);row(move,label,m.text,m.tone);
+  }
+  const contract=section('UP contract price','Change in the midpoint between the sampled buy and sell prices, measured in cents per contract. It is not an executed price.');
+  const m=Live.describeMove(g.flow,'contract');row(contract,'Past 12 seconds',m.text,m.tone);
+  const feed=section('Where the BTC estimate comes from','Edge uses the median of multiple Bitcoin exchanges. Kalshi uses a different official index and final-minute average for settlement.');
+  const prices=Object.entries(t.feeds||{}).filter(([,p])=>num(p)&&p>0);
+  row(feed,'Fresh spot sources',String(prices.length));
+  row(feed,'Current sampled bid/ask gap',num(t.spread)?cents(t.spread):'Unavailable');
+  feed.append(el('p','A spread is the difference between the sampled buy and sell prices.','info-note'));
+  // Keep advanced diagnostic panels open across automatic market polling.
+  const advanced=(key,title,description)=>{
+   const panel=el('details','','info-advanced');panel.open=state.marketDetails.has(key);
+   panel.addEventListener('toggle',()=>{if(panel.open)state.marketDetails.add(key);else state.marketDetails.delete(key)});
+   const body=el('div','','info-advanced-body');panel.append(el('summary',title),body);body.append(el('p',description,'info-note'));host.append(panel);return body;
+  };
+  const models=advanced('models','Experimental model estimates','These numbers estimate whether the contract will finish UP. They are not measured win rates. The three models use the same market inputs, so agreement is not independent confirmation. Even a displayed 100% is not certainty.');
+  row(models,'Main model · UP estimate',pc(g.reference));row(models,'Practice blend · UP estimate',pc(g.practice));row(models,'Earlier model · UP estimate',pc(g.prior));
+  const math=advanced('resale','Paper resale-cost math','A hypothetical one-contract paper entry has fees and modeled slippage. These values are calculated resale thresholds, not current bids, expected profits or suggested trades.');
+  row(math,'UP modeled resale threshold',num(t.yes_exit)?cents(t.yes_exit):'No threshold found');row(math,'DOWN modeled resale threshold',num(t.no_exit)?cents(t.no_exit):'No threshold found');
+  math.append(el('p','No threshold found means the model found no qualifying resale price, or the order book is unavailable. Reaching a threshold would not guarantee a fill.','info-note'));
+  const context=advanced('context','Other bot context','Separate, slower paper experiments for background only. They do not steer the quick-exit teams.');
+  const h=d.context?.hourly,lab=d.context?.lab;
+  row(context,'Hourly paper trend',h?.state==='fresh'?({BUY:'Rising',SELL:'Falling',HOLD:'Neutral'}[h.signal]||'Waiting'):'Waiting');
+  row(context,'Separate paper lab',lab?.latest?.[0]?.side||(lab?.state==='online'?'No matching record':'Unavailable'));
+  const sources=advanced('sources','Individual exchange readings','Each value is a sampled exchange price in USD. They can differ from one another and from Kalshi’s settlement index.');
+  for(const [name,p] of prices)row(sources,name,cash(p));
  }
  function render(){
   const {d,advanced,err}=state,now=timestamp();

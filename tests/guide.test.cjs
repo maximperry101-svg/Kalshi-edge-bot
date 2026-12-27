@@ -60,3 +60,12 @@ test('cumulative curves require the exact ledger endpoint and valid increasing c
  assert.deepEqual(Live.curve(lane,p),p);
  for(const bad of [[[0,0],[3,1]],[[0,0],[2,.2],[2,-.1],[3,-.2]],[[0,0],[4,-.2]],[[1,0],[3,-.2]]])assert.deepEqual(Live.curve(lane,bad),[]);
 });
+test('market readings describe observed moves in the correct unit',()=>{
+ assert.deepEqual(Live.describeMove(4.63),{text:'Rose $4.63',tone:'up'});
+ assert.deepEqual(Live.describeMove(-10.32),{text:'Fell $10.32',tone:'down'});
+ assert.deepEqual(Live.describeMove(.012,'contract'),{text:'Rose 1.2¢',tone:'up'});
+ assert.deepEqual(Live.describeMove(-.015,'contract'),{text:'Fell 1.5¢',tone:'down'});
+ assert.deepEqual(Live.describeMove(null),{text:'Not enough readings yet',tone:''});
+ assert.equal(Live.describeMove(0).text,'Unchanged');
+ assert.equal(Live.describeMove(.000001,'contract').text,'Unchanged');
+});
