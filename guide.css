@@ -223,3 +223,12 @@ body.tight .chart-picker{margin:5px 0}
 
 #activeRounds:not(:empty){padding:2px 0 12px;margin-bottom:14px;border-bottom:1px solid var(--line,#303947)}
 #activeRounds .group-title{margin:0 0 8px;font-size:17px}
+
+/* Active-study report, visually distinct from the older strict comparison. */
+#activeRounds:not(:empty){margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#101922}
+.study-row{padding:9px 0;border-top:1px solid var(--line)}
+.study-status{font-size:.75rem;font-weight:600;color:var(--sub);text-align:right}
+.study-row:last-of-type{padding-bottom:3px}
+.strict-study>summary{padding:10px 0;font-weight:680;cursor:pointer}
+body.tight #activeRounds:not(:empty){padding:7px;margin:5px 0}
+body.tight .study-row{padding:5px 0}

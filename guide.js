@@ -58,6 +58,23 @@ const Live = (() => {
   else if(lane.state==='Window limit')reason='Breakout already entered this window';
   return {ok:true,title,side,reason,left};
  }
+ function activeProgress(d,ok){
+  const a=d?.active_round;
+  if(!ok||!a?.lanes||a.market!==d?.last_tick?.market)return null;
+  return lanes.every(k=>Number.isInteger(a.lanes[k]?.round_entries)&&a.lanes[k].round_entries>=0)
+    ?lanes.reduce((p,k)=>p+a.lanes[k].round_entries,0):null;
+ }
+ function activityText(l,ok){
+  if(!ok)return 'Data paused';
+  if(l.window?.open>0||l.trade&&l.trade.exited==null)return 'Simulation open';
+  const s=l.state||'';
+  if(s==='Round complete'||s==='Entry window closed')return 'Window finished';
+  if(s==='Reassessing after exit')return 'Reviewing a completed simulation';
+  if(s.includes('fresh')||s.includes('spread')||s==='No usable paper fill')return 'Waiting for usable data';
+  if(s.startsWith('Confirming'))return 'Checking data';
+  if(s.includes('setup'))return 'No qualifying setup yet';
+  return 'Monitoring';
+ }
  function describeMove(value,unit='btc'){
   if(!num(value))return {text:'Not enough readings yet',tone:''};
   const rounded=unit==='contract'?Math.round(Math.abs(value)*10000)/100:Math.round(Math.abs(value)*100)/100;
@@ -96,7 +113,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -107,7 +124,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'tv',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
+ const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -351,20 +368,27 @@ if(typeof document!=='undefined') (()=>{
   const host=$('activeRounds');if(!host)return;
   host.replaceChildren();
   const a=d?.active_round;
-  if(!a?.lanes)return;
-  host.append(el('h2','Active paper round','group-title'));
-  sub(host,'Independent trades · exploratory entries may have no edge.');
+  host.append(el('h2','Active paper study','group-title'));
+  if(!a?.lanes){sub(host,'Waiting for study records.');return;}
+  const progress=Live.activeProgress(d,ok),current=progress!==null;
+  sub(host,current?progress+' recorded simulation'+(progress===1?'':'s')+' across all teams this window.':'Last reported completed results; current data unavailable.');
   for(const k of lanes){
    const l=a.lanes[k];if(!l)continue;
-   const r=br(host),q=ok&&a.market===d.last_tick?.market?l.trade:null;
-   row(r,names[k],q?(q.exited!=null?'Closed '+dollars(q.pnl):'Paper '+q.side+' @ '+cents(q.price)):'Watching',q&&q.exited==null?dir(q.side):'');
-   sub(r,ok?(q?q.kind==='exploration'?'Exploratory · '+l.state:'Setup · '+l.state:l.state):'Feed paused');
-   if(q&&q.exited==null&&num(q.mark))row(r,'Unrealized',net(q.mark),color(q.mark),'detail');
-   row(r,l.closed?l.wins+'/'+l.closed+' wins · '+pc(l.wins/l.closed):'No closed trades',dollars(l.net),color(l.net),'detail');
-   sub(r,(ok?l.round_entries+' this round · ':'')+l.markets+' rounds · '+l.exploration+' exploratory'+(num(l.avg_seconds)?' · avg hold '+Math.round(l.avg_seconds)+'s':''));
-   if(l.paired)sub(r,'Matched '+l.paired+' · managed '+dollars(l.managed)+' · hold '+dollars(l.hold));
+   const r=el('div','','study-row'),top=el('div','','lineup');
+   top.append(el('strong',names[k]),el('span',Live.activityText(l,current),'study-status'));
+   r.append(top);
+   if(current){
+    const w=l.window;
+    if(w&&Number.isInteger(w.closed)&&Number.isInteger(w.open)){
+     const line=w.entries+' started · '+w.closed+' finished'+(w.open?' · '+w.open+' open':'');
+     sub(r,line);
+     if(w.closed)row(r,'This window: '+w.wins+' win'+(w.wins===1?'':'s')+' · '+w.losses+' loss'+(w.losses===1?'':'es')+(w.flat?' · '+w.flat+' even':''),net(w.net),color(w.net),'detail');
+    }else sub(r,l.round_entries+' started this window');
+   }
+   row(r,'All-time: '+l.closed+' finished'+(l.closed?' · '+pc(l.wins/l.closed)+' win rate':''),l.closed?dollars(l.net):'—',color(l.net),'detail');
+   host.append(r);
   }
-  sub(host,'Practice only · strict profit tests continue below.');
+  sub(host,'Simulated results after costs. Each team is independent; no combined profit or live recommendation.');
  }
  function paper(d,ok){
   const pos=$('positions'),host=$('content');
@@ -520,19 +544,14 @@ if(typeof document!=='undefined') (()=>{
   const secs=ok?Math.ceil(v.left):0;
   put('feed',ok?'Live · '+Math.max(0,Math.floor(now-t.at))+'s':err?'Paused':'Checking');
   put('clock',ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
-  const label={'WAIT':'Strict Breakout watching','CHECKING':'Paper check pending','PAPER UP':'Strict Breakout paper UP','PAPER DOWN':'Strict Breakout paper DOWN','EXIT PENDING':'Paper exit pending'};
-  put('read',label[v.title]||'Waiting for data',dir(v.side));put('why',v.reason);
+  const progress=Live.activeProgress(d,ok);
+  put('read',ok?'Paper engine online':'Waiting for data','');
+  put('why',progress===null?'Waiting for verified active-study records.':progress+' active-study simulations recorded this window. Older strict trials are separate.');
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
   const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.filter,state.selected,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;
-  const other=ok?['trend','reversal'].map(k=>{
-   const p=d.scalps.lanes[k].open;
-   if(!p||p.market!==t.market)return '';
-   return names[k]+' '+p.side+' '+cents(p.price)+' · '+(p.exit_requested?'exiting':net(p.mark));
-  }).filter(Boolean):[];
-  $('quick').hidden=!other.length;
-  put('quick',other.join('   /   '));
+  $('quick').hidden=true;
   const scored=Live.scores(d,state.lifetime);
   activeRounds(d,ok);paper(scored,ok);timeline(scored,ok&&!!scored);
   if(!ok){
@@ -545,7 +564,7 @@ if(typeof document!=='undefined') (()=>{
   put('btc',cash(t.btc));put('target',cash(t.target));put('expiry',short(t.closes)+' ET target');
   put('gap',cash(t.diff)+(t.diff>0?' above':t.diff<0?' below':' at')+' target',color(t.diff));
   put('change',num(g.swing)?'30s '+dollars(g.swing):'');
-  put('motion',g.lean?'Move '+g.lean+' · Paper':'Paper only',dir(g.lean));
+  put('motion','Paper only','');
   put('ya',cents(t.yes_ask));put('yb','bid '+cents(t.yes_bid));put('na',cents(t.no_ask));put('nb','bid '+cents(t.no_bid));
   put('spread',num(t.spread)?'Spread '+cents(t.spread):'Book unavailable');
   put('sources',Object.keys(t.feeds).length+' feeds · BTC proxy');

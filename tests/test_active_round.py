@@ -26,6 +26,8 @@ class ActiveTest(unittest.TestCase):
         for i in range(0,361,3):
             result=self.tick(i,100+i*.03)
         self.assertEqual([v["round_entries"] for v in result["lanes"].values()],[1,1,1])
+        for v in result["lanes"].values():
+            self.assertEqual(v["window"],dict(entries=1,closed=0,wins=0,losses=0,flat=0,net=0,open=1))
         self.assertEqual([v["trade"]["kind"] for v in result["lanes"].values()],["exploration"]*3)
         self.assertNotEqual(result["lanes"]["trend"]["trade"]["side"],result["lanes"]["reversal"]["trade"]["side"])
         self.assertTrue(all(v["trade"]["exited"] is None for v in result["lanes"].values()))
@@ -36,6 +38,13 @@ class ActiveTest(unittest.TestCase):
             self.assertEqual(a["closed"],1)
             self.assertEqual(a["paired"],1)
             self.assertEqual(a["managed"],a["hold"])
+            self.assertEqual(a["window"]["entries"],0)
+        for v in self.a.report("KXBTC15M-A",None)["lanes"].values():
+            self.assertEqual(v["window"]["entries"],1)
+            self.assertEqual(v["window"]["closed"],1)
+            self.assertEqual(v["window"]["open"],0)
+            self.assertEqual(v["window"]["wins"]+v["window"]["losses"]+v["window"]["flat"],1)
+            self.assertEqual(v["window"]["net"],v["net"])
 
     def test_no_entry_on_bad_feed_or_one_quote(self):
         for i in range(0,330,3):
