@@ -1,6 +1,7 @@
 import os, time, math, sqlite3, statistics, json, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import datetime, timezone
+import db_utils
 import requests
 import opening
 from contextlib import closing
@@ -9,7 +10,7 @@ from paper_lab import (BASE_CAL, BASE_WEIGHTS, MIN_SETTLED, Confirmation, candid
                        comparison, fit, record, settle_market, start_comparison, training_rows)
 
 MODE=os.getenv("MODE","paper"); BANKROLL=float(os.getenv("BANKROLL","200"))
-MIN_EDGE=float(os.getenv("MIN_EDGE","0.03")); DB=os.getenv("DB_PATH", (os.getenv("RAILWAY_VOLUME_MOUNT_PATH",".")+"/bot.db"))
+MIN_EDGE=float(os.getenv("MIN_EDGE","0.03")); DB=db_utils.database()
 CAL=BASE_CAL; VOL_MULT=0.81
 W=dict(BASE_WEIGHTS)
 TRAINED_N=None
@@ -19,7 +20,16 @@ MODEL_LOCK=threading.Lock()
 
 def init():
     global FIRST, TRAINED_N
-    c = sqlite3.connect(DB)
+    c = db_utils.connect(DB)
+    try:
+        return initialize(c)
+    except BaseException:
+        c.close()
+        raise
+
+
+def initialize(c):
+    global FIRST, TRAINED_N
     # Make a single consistent local rollback copy before the additive migration.
     if os.getenv("RAILWAY_VOLUME_MOUNT_PATH") and c.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper'").fetchone():
@@ -92,7 +102,7 @@ LAST={}
 
 
 def status():
-    with closing(sqlite3.connect(DB, timeout=3)) as c:
+    with db_utils.get_db_connection(DB) as c:
         c.execute("PRAGMA query_only=ON")
         c.execute("BEGIN")
         r=c.execute("SELECT COUNT(*),COALESCE(SUM(won),0),COALESCE(ROUND(SUM(pnl),2),0) FROM paper WHERE settled=1").fetchone()
@@ -158,7 +168,9 @@ REPORT = {"role":"observer","mode":"paper","state":"starting"}
 def observe_once():
     global REPORT
     try:
-        r=requests.get(WATCH_URL,timeout=8,allow_redirects=False)
+        token=os.getenv("ADMIN_TOKEN")
+        headers={"Authorization":"Bearer "+token} if token else {}
+        r=requests.get(WATCH_URL,timeout=8,allow_redirects=False,headers=headers)
         r.raise_for_status()
         d=r.json()
         if d.get("mode")!="paper" or not d.get("comparison"):
@@ -267,4 +279,5 @@ def run_paper(c):
             print("loop error:",e,flush=True)
         time.sleep(5)
 
-if __name__=="__main__": main()
+if __name__=="__main__":
+    raise SystemExit("Use python -u guide.py")

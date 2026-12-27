@@ -1,4 +1,55 @@
 # Edge · BTC 15-minute guide
+## V18 · parallel paper experiment
+
+Run `python -u guide.py` with the installed requirements. The original V17
+competition remains on the main dashboard. Performance shows the separate
+V18_EV_Shadow results. All experiments may disagree. No real orders can be
+submitted, even with LIVE_TRADING_ENABLED=true. The signing stub is offline.
+
+* DB_DIR selects the volume directory. When unset, the old DB_PATH override
+  still works, then RAILWAY_VOLUME_MOUNT_PATH, /data on Railway or the local
+  directory. Keep the existing mount and filenames. All writer databases use
+  WAL, synchronous NORMAL and a 5 s busy timeout. Use a SQLite backup for a
+  live volume, never copy just the main file during WAL writes.
+* ADMIN_TOKEN optionally protects /status and /status.json with Bearer auth.
+  Set the same token on the reviewer when enabling. The guide, its paper
+  summaries, opening page and health check stay public. No credentials go
+  to the phone client.
+* Spot requests share a 2.5 s deadline. Three consistent venues and two
+  consecutive fresh books are required after interruptions. HTTP Date and
+  Age are freshness proxies. Any supplied exchange timestamp must also pass.
+  Public REST snapshots cannot guarantee matching-engine freshness.
+  Rate-limited hosts cool down with jitter between polls.
+* A separate worker consumes copies of V17 votes in bot.db.v18.sqlite3.
+  Two matching observations, depth, spread and cooldown checks precede
+  evaluation. One-contract ask 32–64¢, plus 1¢ modeled slippage and fee at
+  the simulated price, plus a 4¢ settlement edge. This hurdle estimates
+  holding value. Early sale returns can differ. Each trader calibrates the
+  chosen side of the raw forecast using separate 10-point probability bins,
+  one first confirmed signal per market, a 20-sample prior and only earlier
+  official results. Cold starts use the raw probability. Rejections include
+  repeated signals. They are hypothetical holds, never summed as a portfolio.
+* Request an exit at −8¢ net with adverse best-level depth or +12¢ net within
+  half an ATR of target. Sell on a later executable bid with costs. A stop
+  is a trigger, not a guaranteed price. For fills up to 45¢ with a bid of
+  78¢ or higher inside the final 180 s and a favorable distance of at least
+  1.5 ATR, lock in the decision to hold through settlement. ATR uses three
+  rolling five-minute true ranges. Insufficient continuous history disables
+  ATR rules. Otherwise wait for a trigger or settlement. Below −$8 over 30
+  closed trades the lane only observes, pending manual review. Keep the $20
+  lifetime guard. The original traders retain their own exit and loss rules.
+* Run `python replay_ev.py /path/to/bot.db.v18.sqlite3` for an offline
+  cold-start comparison on the rolling 14-day quote and vote tape. Use an
+  offline copy. Missing ticks and prior positions cannot be reconstructed.
+  `python replay_ev.py < logs.jsonl` reads chronological Railway timestamp
+  and message pairs. V11 local pattern proxies omit unavailable candle
+  context. At startup a separate Main sensitivity check reads settled fills,
+  applies equal costs to both arms, and compares holding with and without
+  the calibrated entry gates. This is not a complete V17/V18 backtest.
+* Run `python -m unittest discover -s tests -v` and
+  `node --test tests/guide.test.cjs`. The numbered prototypes in _archive
+  have no production role. bot10 and bot11 remain compatibility imports.
+
 ## V17 · current paper comparison
 
 Run python -u guide.py. All three public traders use fresh two-sided books,

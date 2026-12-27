@@ -410,6 +410,23 @@ if(typeof document!=='undefined') (()=>{
     const a=state.d.scalps.lanes[k];
     row(host,names[k]+' · '+a.closed+' closed',(a.closed?pc(a.wins/a.closed):'—')+' · '+dollars(a.pnl),color(a.pnl));
    }
+   const shadow=d.shadow;
+   if(shadow?.lanes){
+    const box=el('section','','info-card');host.append(box);
+    box.append(el('h3','V18 · Profit test'));
+    sub(box,'Independent paper results since launch · 32–64¢ asks · 4¢ estimated settlement edge after entry costs.');
+    if(!ok||!shadow.at||d.server_time-shadow.at>10)sub(box,'Waiting for fresh shadow readings');
+    for(const k of lanes){
+     const a=shadow.lanes[k];if(!a)continue;
+     const r=br(box);
+     row(r,names[k],a.closed?net(a.net):'No exits',color(a.net));
+     sub(r,a.closed+' closed · '+a.open+' open · '+a.trained+' markets learned');
+     if(a.closed)row(r,'Average net per trade',net(a.expectancy),color(a.expectancy),'detail');
+     if(a.mode==='OBSERVE_ONLY')sub(r,'Loss limit · observing only');
+     sub(r,a.scored+' of '+a.rejected+' filtered signals scored · '+a.missed+' missed wins · '+a.avoided+' avoided losses');
+    }
+    sub(box,'Skipped signals are scored at settlement. Repeat signals may overlap. Small samples can mislead.');
+   }
    trials(host,d.forward,ok);
    forecastQuality(host,d.forecast_audit);
    host.append(el('h3','Other lifetime studies','group-title'));

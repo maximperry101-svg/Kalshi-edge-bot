@@ -3,6 +3,7 @@ import math
 import time
 
 import requests
+import cooldown
 from traders import ema
 
 KRAKEN = "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=15"
@@ -35,7 +36,7 @@ def compile_bars(rows, cutoff, source):
 def fetch(cutoff):
     for source,url in (("Kraken",KRAKEN),("Coinbase",COINBASE)):
         try:
-            r=requests.get(url,timeout=(2,4),allow_redirects=False)
+            r=cooldown.get(requests, url,timeout=(2,4),allow_redirects=False)
             r.raise_for_status()
             data=r.json()
             if source=="Kraken":

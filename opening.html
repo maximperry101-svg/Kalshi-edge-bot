@@ -144,7 +144,7 @@ function draw(d){
 let busy=false;
 async function load(){
  if(busy)return;busy=true;
- try{const res=await fetch('/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)throw Error();draw(await res.json())}
+ try{const res=await fetch('/opening.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)throw Error();draw(await res.json())}
  catch(e){put('message','Waiting for Edge');put('feed','Offline · Showing last available data');el('feed').className='warm';put('timing','');put('heartbeat','Offline · Showing last available data');el('heartbeat').className='warm'}
  finally{busy=false}
 }

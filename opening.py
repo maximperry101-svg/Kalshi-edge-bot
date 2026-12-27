@@ -2,12 +2,13 @@
 import re
 import sqlite3
 import time
-from contextlib import closing
 from datetime import datetime
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
 
+import db_utils
 import requests
+import cooldown
 
 SERIES = "KXBTC15M"
 READ_API = "https://external-api-read.kalshi.com/trade-api/v2"
@@ -16,6 +17,15 @@ MIN_PRICE, MAX_PRICE = 5000, 5800
 ENTRY_SECONDS, COOLDOWN = 120, 900
 LOSS_LIMIT = 20 * DOLLAR
 MAX_AGE = 4
+quorum = None
+
+
+def permitted(feed, ticker, now):
+    snapshot = quorum
+    return (getattr(feed,"require_quorum",False) is not True or
+            bool(snapshot and snapshot[0]==ticker and now<=snapshot[1]))
+
+
 SNAPSHOT = {"mode": "paper", "state": "starting", "page": "/opening"}
 
 
@@ -86,7 +96,7 @@ class Quotes:
 
     def read(self, path, params=None, fresh=False):
         started = time.monotonic()
-        r = self.session.get(READ_API + path, params=params, timeout=(2, 3),
+        r = cooldown.get(self.session, READ_API + path, params=params, timeout=(2, 3),
                              headers={"Cache-Control": "no-cache"}, allow_redirects=False)
         r.raise_for_status()
         if r.status_code != 200:
@@ -97,7 +107,26 @@ class Quotes:
                     or not 0 <= float(r.headers.get("Age", 0)) <= MAX_AGE
                     or time.monotonic()-started > MAX_AGE):
                 raise ValueError("stale quote response")
-        return r.json()
+        data = r.json()
+        if fresh:
+            self.book_time = min(stamp, time.time()-float(r.headers.get("Age",0)))
+            # Some sources add an exchange timestamp. Never replace it with receipt time.
+            for part in (data, data.get("orderbook_fp", {})):
+                for field in ("ts", "timestamp", "ts_ms"):
+                    if field in part:
+                        value = part[field]
+                        if isinstance(value, str) and "T" in value:
+                            ts = epoch(value)
+                        else:
+                            ts = float(value)
+                            if field == "ts_ms" or ts > 1e11:
+                                ts /= 1000
+                        if not -2 <= time.time()-ts <= MAX_AGE:
+                            raise ValueError("old exchange snapshot")
+                        self.book_time = min(self.book_time, ts)
+            if time.time()-self.book_time > MAX_AGE:
+                raise ValueError("old snapshot")
+        return data
 
     def discover(self):
         data = self.read("/markets", {"series_ticker": SERIES, "status": "open", "limit": 100})
@@ -213,6 +242,8 @@ def evaluate(db, feed, window, clock=time.time):
     blocked = guard(totals(db), now)
     if blocked:
         return update(blocked)
+    if not permitted(feed,ticker,now):
+        return update("Waiting for spot and book quorum")
     book = feed.book(ticker)
     side, reason = choose(book)
     now = clock()
@@ -237,7 +268,7 @@ def evaluate(db, feed, window, clock=time.time):
         db.execute("BEGIN IMMEDIATE")
         filled = clock()
         blocked = guard(totals(db), filled)
-        if not start <= filled < cutoff or not 0 <= filled-now <= MAX_AGE:
+        if not permitted(feed,ticker,filled) or not start <= filled < cutoff or not 0 <= filled-now <= MAX_AGE:
             blocked = "Signal expired"
         elif matched_side != side:
             blocked = "Price, lead or depth changed"
@@ -294,9 +325,10 @@ def run(path):
     global SNAPSHOT
     while True:
         try:
-            with closing(sqlite3.connect(path, timeout=3)) as db, requests.Session() as session:
+            with db_utils.get_db_connection(path) as db, requests.Session() as session:
                 initialize(db)
                 feed = Quotes(session)
+                feed.require_quorum = True
                 last_log, last_status = 0, None
                 while True:
                     try:

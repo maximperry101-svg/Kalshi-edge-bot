@@ -3,10 +3,9 @@ import math
 from datetime import datetime, timezone
 import queue
 import re
-import sqlite3
 import time
-from contextlib import closing
 
+import db_utils
 import requests
 from opening import Quotes
 
@@ -153,7 +152,7 @@ class Observer:
                 time.sleep(60)
 
     def _run(self,path):
-        with closing(sqlite3.connect(path,timeout=3)) as db,requests.Session() as session:
+        with db_utils.get_db_connection(path) as db,requests.Session() as session:
             setup(db);feed=Quotes(session);next_check=0.
             self.snapshot=summary(db,time.time())
             while True:

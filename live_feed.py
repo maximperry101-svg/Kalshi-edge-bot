@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from email.utils import parsedate_to_datetime
 
 import requests
+import cooldown
 import opening
 
 # A receipt timestamp is not proof of matching-engine freshness. Never pass this
@@ -26,23 +27,22 @@ class Waiting(ValueError):
 
 def check_age(headers, now):
     stamp = parsedate_to_datetime(headers["Date"]).timestamp()
-    if not -2 <= now-stamp <= 8 or not 0 <= float(headers.get("Age", 0)) <= 8:
+    if not -2 <= now-stamp <= 4 or not 0 <= float(headers.get("Age", 0)) <= 4:
         raise Waiting("Old spot quote")
 
 
-def spot(name):
+def spot(name, deadline):
     if not hasattr(local, "session"):
         local.session = requests.Session()
     url, extract = SPOT[name]
-    start = time.monotonic()
-    r = local.session.get(url, timeout=(1.4, 1.7), allow_redirects=False,
+    r = cooldown.get(local.session, url, timeout=(1.4, 1.7), allow_redirects=False,
                           headers={"Cache-Control": "no-cache", "Accept": "application/json"})
     now = time.time()
-    if r.status_code != 200 or time.monotonic()-start > 3.2:
+    if r.status_code != 200 or time.monotonic() > deadline:
         raise Waiting("Slow spot feed")
     check_age(r.headers, now)
     data = r.json()
-    if name == "Bitstamp" and "timestamp" in data and not -3 <= now-float(data["timestamp"]) <= 12:
+    if name == "Bitstamp" and "timestamp" in data and not -3 <= now-float(data["timestamp"]) <= 4:
         raise Waiting("Old spot timestamp")
     p = float(extract(data))
     if not math.isfinite(p) or not 0 < p < 1.e9:
@@ -88,18 +88,19 @@ class LiveFeed(opening.Quotes):
     def sample(self):
         ticker, start, end, target = self.active()
         before = time.time()
-        tasks = {self.pool.submit(spot, name): name for name in SPOT}
+        deadline = time.monotonic()+2.5
+        tasks = {self.pool.submit(spot, name, deadline): name for name in SPOT}
         try:
             quotes = self.book(ticker)
-            book_time = time.time()
+            book_time = self.book_time
         except (requests.RequestException, ValueError, ArithmeticError, KeyError, TypeError, IndexError):
             quotes, book_time = None, None
-        done, pending = wait(tasks, timeout=max(0, 2.35-(time.time()-before)))
+        done, pending = wait(tasks, timeout=max(0, deadline-time.monotonic()))
         for t in pending:
             t.cancel()
         prices = {tasks[f]: f.result() for f in done if not f.cancelled() and f.exception() is None}
         at = time.time()
-        if not start <= at < end or not 0 <= at-before <= 4:
+        if not start <= at < end or not 0 <= at-before <= 3:
             raise Waiting("Waiting for a fresh snapshot")
         feeds = cluster(prices)
         return (ticker, start, end), target, at, feeds, quotes, book_time

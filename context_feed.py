@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import requests
+import cooldown
 
 
 HOURLY = "https://crypto-paper-trader-production-6328acff.up.railway.app/api/status"
@@ -17,7 +18,7 @@ MAX_BYTES = 1024 * 1024
 def _read(url):
     """Read bounded public JSON only. Never forward responses or errors to the UI."""
     start = time.monotonic()
-    with requests.get(url, timeout=(1.5, 2), stream=True, allow_redirects=False,
+    with cooldown.get(requests, url, timeout=(1.5, 2), stream=True, allow_redirects=False,
                       headers={"Accept": "application/json", "Cache-Control": "no-cache"}) as r:
         if r.status_code != 200:
             raise ValueError("unavailable")

@@ -8,6 +8,7 @@ import statistics
 import threading
 import time
 
+import db_utils
 import requests
 
 import bot10 as legacy
@@ -357,9 +358,9 @@ def main():
     archive=previous(legacy.DB)
     if any(card["open_bets"] for card in archive.values()):
         raise RuntimeError("Previous paper results are not final")
-    with closing(sqlite3.connect(ROUND_DB,timeout=3)) as db, requests.Session() as session:
+    with db_utils.get_db_connection(ROUND_DB) as db, requests.Session() as session:
         run(db,Quotes(session),archive)
 
 
 if __name__=="__main__":
-    main()
+    raise SystemExit("Use python -u guide.py")
