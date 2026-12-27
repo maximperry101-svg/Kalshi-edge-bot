@@ -94,10 +94,7 @@ continues with its existing file and rule. The observer only reads status.
 
 The BTC proxy and UP midpoint chart show only sampled market observations. Tap
 or drag to pin a reading, use arrow keys to inspect nearby observations, and
-select Latest to unpin. The three activity rails use the same exchange window
-with their own ET axis: arrows are recorded simulated UP/DOWN entries, diamonds
-are exits. Tap a marker or a recent trade to inspect recorded amounts and exit
-reason. Previous-market entries never appear on the current activity rails.
+select Latest to unpin. Three compact paper result rows list completed trades from the current exchange window, with after-cost simulated net and win/loss labels. Tap a result to inspect the recorded entry and exit. Open or previous-market trades do not contribute to the recap.
 
 Team cards separate closed realized net (after modeled fees and slippage), wins,
 losses and exact break-even counts from open marks. Tap a card to filter the
