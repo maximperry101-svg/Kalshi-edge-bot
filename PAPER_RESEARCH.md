@@ -1,0 +1,54 @@
+# Edge paper research: what to measure before adding another model
+
+The application is experimental, read-only at its public routes, and paper-only.
+The current code already samples a quorum of spot exchanges, uses a Kalshi
+order book with rechecks, models fees and slippage, enforces independent paper
+loss limits, and settles against official finalized outcomes. It also compares
+an early simulated exit with holding the exact same entry. The separate reviewer
+monitors status rather than trading. More indicators, news headlines, or agents
+are not evidence of a profitable strategy.
+
+## Highest-value gap: grade forecasts independently of entry decisions
+
+The original training set is limited to resolved Main entries. It omits markets
+where the strategy chose not to trade. This can bias apparent forecast quality.
+The new audit records a fixed checkpoint for every market with fresh, complete
+observations, including those with no entry. It grades the original estimates
+against the finalized outcome, publishes aggregate Brier errors and calibration
+brackets, and compares them with a constant 50% reference and the contemporaneous
+contract midpoint. These benchmarks are descriptive; forecast accuracy does not
+establish attainable profit. The audit is deliberately disconnected from the
+strategies. It is cheap: one record per eligible window, a bounded official-result
+poll, no additional spot subscriptions, no paid AI, and a separate durable SQLite
+file.
+
+## What established research practices suggest next
+
+1. **Time-ordered, untouched evaluation.** Freeze candidate rules before measuring
+   them on later observations; keep separate training and evaluation periods and
+   log missed samples. Do not repeatedly adjust a rule using the same evaluation
+   results. [Backtest overfitting research](https://escholarship.org/uc/item/4w1110bb)
+   explains why selecting impressive historical configurations can mislead.
+2. **Realistic execution audit.** Compare simulated fills with recorded quotes and
+   measure missing book samples, quote age, latency, spread, and modeled costs.
+   [QuantConnect's reality-modeling documentation](https://www.quantconnect.com/docs/v2/writing-algorithms/reality-modeling/key-concepts)
+   and [Freqtrade's lookahead checks](https://www.freqtrade.io/en/stable/lookahead-analysis/)
+   illustrate why fills, timing, and data leakage are essential validation checks.
+   Edge already models some of these; a replay-quality report is preferable to
+   adding new entry rules before enough data is available.
+3. **Track probability reliability, not just direction accuracy.** Lower Brier
+   error is better on matched historical observations, while calibration compares
+   groups of forecasts with observed frequencies. [Scikit-learn calibration docs](https://scikit-learn.org/stable/modules/calibration.html)
+   explain the distinction. A model can be accurate about the final settlement
+   and still have negative simulated net after costs.
+4. **News as an optional observation stream, not a signal.** Store source and
+   publication timestamps and examine after-event samples separately, without
+   promoting headlines into entry logic. A [New York Fed intraday study](https://www.newyorkfed.org/research/staff_reports/sr1052)
+   found little systematic response to the macro releases studied; [BIS research](https://www.bis.org/publications/regulating-cryptocurrencies-assessing-market-reactions)
+   found reactions to some regulatory news. That mixed evidence does not establish
+   an advantage for a 15-minute contract. Do not buy paid data or AI services on
+   that basis.
+
+Keep results separate, label small samples, and measure changes in simulation
+before considering any other use. No deployment should auto-promote a strategy
+or increase risk. There is no guarantee of profitability.
