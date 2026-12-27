@@ -73,7 +73,8 @@ class ActiveTest(unittest.TestCase):
         for i in range(0,361,3):
             result=self.tick(i,100+i*.03)
         self.assertEqual(len(result["recent"]),3)
-        self.assertTrue(all(r["exited"] is None and r["pnl"] is None and r["side"] is None for r in result["recent"]))
+        self.assertTrue(all(r["exited"] is None and r["pnl"] is None and r["side"] in ("UP","DOWN") for r in result["recent"]))
+        self.assertTrue(all(r["side"]==result["lanes"][r["lane"]]["trade"]["side"] for r in result["recent"]))
         self.assertEqual([result["lanes"][k]["open"] for k in result["lanes"]],[1,1,1])
         self.assertTrue(all(v==[[0,0.0]] for v in result["equity"].values()))
         feed=Mock();feed.final.return_value="yes"

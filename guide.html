@@ -30,17 +30,17 @@
   </div>
   <div class="lineup"><b id="gap">Waiting for data</b><span id="change"></span></div>
   <div class="seg chart-picker" aria-label="Chart data" role="group">
-   <button id="tv" aria-pressed="true">TradingView</button>
-   <button id="spot" aria-pressed="false">BTC target</button>
+   <button id="tv" aria-pressed="false">TradingView</button>
+   <button id="spot" aria-pressed="true">BTC chart</button>
    <button id="odds" aria-pressed="false">UP odds</button>
   </div>
-  <div id="tvPanel">
+  <div id="tvPanel" hidden>
    <tv-advanced-chart symbol="CRYPTO:BTCUSD" interval="15" timezone="America/Chicago" allow-symbol-change theme="dark" autosize></tv-advanced-chart>
    <p id="tvWait" role="status">Loading TradingView…</p>
   </div>
-  <p id="tvNote" class="micro">Chart defaults to Chicago time · Edge stays on BTC in ET</p>
-  <div id="edgeChart" hidden>
-  <div class="lineup charthead"><span id="legend">Dashed line · target</span><button id="latest" class="view-btn" type="button" aria-pressed="true">Latest</button></div>
+  <p id="tvNote" class="micro" hidden>Chart defaults to Chicago time · Edge stays on BTC in ET</p>
+  <div id="edgeChart">
+  <div class="lineup charthead"><span id="legend">BTC price · dashed line = target</span><button id="latest" class="view-btn" type="button" aria-pressed="true">Latest</button></div>
   <div class="plot" id="plot" tabindex="0" aria-label="Inspect chart readings. Use left and right arrow keys or tap the chart.">
    <svg id="chart" role="img" aria-label="15-minute Bitcoin estimate and contract target"></svg>
    <div id="empty">Checking the current contract…</div><div id="crosshair" hidden></div><div id="tip" hidden></div>
@@ -79,7 +79,7 @@
 </div>
 <details id="notes" class="panel"><summary>How to read Edge</summary>
  <div class="explain">
-  <p><b>TradingView</b> is the default 15-minute BTC/USD chart. BTC target compares sampled spot observations with the contract target. Changing the chart symbol or interval only affects this view. Use BTC target for the Edge estimate against the contract target, or UP odds for the sampled contract midpoint. These feeds can differ.</p>
+  <p><b>BTC chart</b> is the default, built-in chart of the current 15-minute market. TradingView remains available as an optional full candlestick chart. BTC target compares sampled spot observations with the contract target. Changing the chart symbol or interval only affects this view. Use BTC chart for the Edge estimate against the contract target, or UP odds for the sampled contract midpoint. These feeds can differ.</p>
   <p><b>UP and DOWN</b> show the current cost to enter one contract at the ask. The bid is the price available to sell. Quotes are sampled and can move before a fill.</p>
   <p><b>BTC estimate</b> is the median of at least three spot sources. Kalshi compares its official final-minute index average with its opening target. Even a fresh estimate can differ. Guide entries stop with 90 seconds left.</p>
   <p><b>Active rounds.</b> A separate experiment aims for one paper entry per trader every round by using a clearly labeled exploratory signal when its strict setup is absent. Up to three Pullback/Sweep and two Breakout entries. A live candle and price check can invalidate a setup or trigger an exit; no automatic 30–60 second timer. The official result scores the alternative of holding. Exploratory fills can lose money. No real orders.</p>
