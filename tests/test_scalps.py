@@ -201,3 +201,31 @@ class Scalps(TestCase):
         self.assertEqual(d['equity']['reversal'],[[0,0.0]])
         self.assertEqual(d['lanes']['consensus']['closed'],0)
         self.assertEqual(s.report(self.db,A)['equity']['trend'],curve)
+
+    def test_new_period_excludes_existing_open_and_persists_after_restart(self):
+        import team
+        self.tick(25)
+        self.tick(28)
+        stamp, cutoff=s.score_start(self.db,T+29)
+        self.assertEqual(cutoff,1)
+        self.tick(32,q=book(67,34))
+        self.tick(36,q=book(65,36))
+        self.assertEqual(s.report(self.db,A,after_id=cutoff)['lanes']['trend']['closed'],0)
+        self.connect()
+        self.assertEqual(s.score_start(self.db,T+60),(stamp,cutoff))
+        self.tick(65)
+        self.tick(68)
+        self.tick(72,q=book(30,71))
+        self.tick(76,q=book(31,70))
+        self.assertEqual(self.card()['closed'],2)
+        cur=s.report(self.db,A,after_id=cutoff)
+        a=cur['lanes']['trend']
+        self.assertEqual((a['closed'],a['losses'],a['wins']),(1,1,0))
+        self.assertEqual(cur['equity']['trend'],[[0,0.0],[1,a['pnl']]])
+        feed=Mock()
+        feed.final.return_value='yes'
+        team.score_holds(self.db,feed,T+920)
+        self.assertEqual(team.paired(self.db)['trend']['count'],2)
+        self.assertEqual(team.paired(self.db,cutoff)['trend']['count'],1)
+        self.assertEqual(team.paired(self.db,cutoff)['trend']['scalp'],a['pnl'])
+        self.assertEqual(s.score_start(self.db,T+950),(stamp,cutoff))

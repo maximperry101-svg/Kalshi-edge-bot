@@ -166,3 +166,13 @@ same finalized exchange results as the original paired comparison.
 * The trials never submit orders, raise stakes or auto-replace original teams.
   Independent totals overlap. Fees use the existing multiplier-one assumption.
   Neither the short sample nor a winning simulation proves future profitability.
+
+## V16.2 scoreboard
+
+Current is the default on the Railway guide. On first startup SQLite records
+the UTC timestamp and highest existing scalp ID in score_periods. The same
+marker survives restarts. Older trades, including those still open at startup,
+stay in Lifetime. Current filters the tape, window recap, net, win rate,
+curves and matched comparisons by entry ID. Live states, risk limits and
+all learning ledgers remain independent of the display period. The original
+API fields retain lifetime semantics. The new period object is additive.

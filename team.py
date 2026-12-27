@@ -169,8 +169,8 @@ def score_holds(db, feed, now, trials=False):
                            (ticker,"UP" if result=="yes" else "DOWN",now))
 
 
-def paired(db):
+def paired(db, after_id=0):
     return {k:dict(count=n, markets=m, scalp=s/10000, hold=h/10000)
             for k,n,m,s,h in db.execute("""SELECT lane,COUNT(*),COUNT(DISTINCT market),SUM(pnl),
                  SUM((s.side=o.side)*10000-price-entry_fee) FROM scalps s
-                 JOIN scalp_outcomes o USING(market) WHERE pnl IS NOT NULL GROUP BY lane""")}
+                 JOIN scalp_outcomes o USING(market) WHERE pnl IS NOT NULL AND s.id>? GROUP BY lane""",(after_id,))}

@@ -76,3 +76,17 @@ test('window recap uses only completed same-market simulations and realized net'
  const r=Live.windowResults(d,'trend');assert.deepEqual(r.completed.map(q=>q.id),[1,2,3]);assert.equal(r.wins,1);assert.equal(r.losses,1);assert.equal(r.flat,1);assert.ok(Math.abs(r.pnl+.05)<1e-10);
  assert.equal(Live.windowResults(d,'reversal').pnl,null);
 });
+test('current scores exclude old tickets and preserve live state and lifetime',()=>{
+ const d=packet();
+ d.scalps.lanes.trend={state:'Holding',open:{id:1},closed:4,wins:3,pnl:1};
+ d.scalps.recent=[{id:6},{id:5}];
+ assert.equal(Live.scores(d),null);
+ d.period={started:1000,after_id:5,lanes:{trend:{closed:0,wins:0,pnl:0},reversal:{},consensus:{}},equity:{trend:[[0,0]]},paired:{}};
+ const s=Live.scores(d);
+ assert.equal(s.scalps.lanes.trend.closed,0);
+ assert.equal(s.scalps.lanes.trend.open.id,1);
+ assert.deepEqual(s.scalps.recent,[{id:6}]);
+ assert.deepEqual(s.scalps.equity.trend,[[0,0]]);
+ assert.equal(Live.scores(d,true).scalps.lanes.trend.closed,4);
+ assert.equal(d.scalps.recent.length,2);
+});

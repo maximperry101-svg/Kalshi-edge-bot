@@ -25,7 +25,7 @@ import scalps
 import team
 from live_feed import LiveFeed, Waiting
 
-BUILD = "16.1"
+BUILD = "16.2"
 HERE = Path(__file__).parent
 PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
           "guide":{"reason":"Starting Edge"}, "history":[]}
@@ -116,7 +116,7 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now)
@@ -183,6 +183,7 @@ class Engine:
         self.audit = audit
         self.start = baseline.setup(db, now)
         scalps.setup(db)
+        self.since, self.cutoff = scalps.score_start(db,now)
         self.team = team.Team()
         self.lab = None
         try:
@@ -210,6 +211,7 @@ class Engine:
                 print("Trial settlement paused",type(exc).__name__,flush=True)
                 self.lab = None
         self.paired = team.paired(self.db)
+        self.current_pairs = team.paired(self.db,self.cutoff)
         self.model = baseline.training(self.db)
         self.next_final = now+15
 
@@ -226,6 +228,10 @@ class Engine:
                     history=list(self.team.data) if ticker else [],
                     context=context(ticker,now),scalps=scalps.report(self.db,ticker,book),
                     forecast_audit=self.audit.snapshot if self.audit is not None else None)
+        current = scalps.report(self.db,ticker,after_id=self.cutoff) if self.cutoff else data["scalps"]
+        data["period"] = dict(started=self.since,after_id=self.cutoff,paired=self.current_pairs,
+            equity=current["equity"],lanes={k:{field:value for field,value in a.items()
+                if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
         return data
 
     def step(self, clock=time.time):
