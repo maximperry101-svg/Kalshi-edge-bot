@@ -347,6 +347,25 @@ if(typeof document!=='undefined') (()=>{
    sub(box,'Hypothetical only. A second contract costs more and can increase losses. Excluded from scores.');
   }
  }
+ function activeRounds(d,ok){
+  const host=$('activeRounds');if(!host)return;
+  host.replaceChildren();
+  const a=d?.active_round;
+  if(!a?.lanes)return;
+  host.append(el('h2','Active paper round','group-title'));
+  sub(host,'Independent trades · exploratory entries may have no edge.');
+  for(const k of lanes){
+   const l=a.lanes[k];if(!l)continue;
+   const r=br(host),q=ok&&a.market===d.last_tick?.market?l.trade:null;
+   row(r,names[k],q?(q.exited!=null?'Closed '+dollars(q.pnl):'Paper '+q.side+' @ '+cents(q.price)):'Watching',q&&q.exited==null?dir(q.side):'');
+   sub(r,ok?(q?q.kind==='exploration'?'Exploratory · '+l.state:'Setup · '+l.state:l.state):'Feed paused');
+   if(q&&q.exited==null&&num(q.mark))row(r,'Unrealized',net(q.mark),color(q.mark),'detail');
+   row(r,l.closed?l.wins+'/'+l.closed+' wins · '+pc(l.wins/l.closed):'No closed trades',dollars(l.net),color(l.net),'detail');
+   sub(r,(ok?l.round_entries+' this round · ':'')+l.markets+' rounds · '+l.exploration+' exploratory'+(num(l.avg_seconds)?' · avg hold '+Math.round(l.avg_seconds)+'s':''));
+   if(l.paired)sub(r,'Matched '+l.paired+' · managed '+dollars(l.managed)+' · hold '+dollars(l.hold));
+  }
+  sub(host,'Practice only · strict profit tests continue below.');
+ }
  function paper(d,ok){
   const pos=$('positions'),host=$('content');
   const filters=$('filters');pos.replaceChildren();host.replaceChildren();filters.replaceChildren();filters.hidden=state.tab!=='tape';
@@ -501,7 +520,7 @@ if(typeof document!=='undefined') (()=>{
   const secs=ok?Math.ceil(v.left):0;
   put('feed',ok?'Live · '+Math.max(0,Math.floor(now-t.at))+'s':err?'Paused':'Checking');
   put('clock',ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
-  const label={'WAIT':'Breakout watching','CHECKING':'Paper check pending','PAPER UP':'Breakout paper UP','PAPER DOWN':'Breakout paper DOWN','EXIT PENDING':'Paper exit pending'};
+  const label={'WAIT':'Strict Breakout watching','CHECKING':'Paper check pending','PAPER UP':'Strict Breakout paper UP','PAPER DOWN':'Strict Breakout paper DOWN','EXIT PENDING':'Paper exit pending'};
   put('read',label[v.title]||'Waiting for data',dir(v.side));put('why',v.reason);
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
   const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.filter,state.selected,v.reason].join('/');
@@ -515,7 +534,7 @@ if(typeof document!=='undefined') (()=>{
   $('quick').hidden=!other.length;
   put('quick',other.join('   /   '));
   const scored=Live.scores(d,state.lifetime);
-  paper(scored,ok);timeline(scored,ok&&!!scored);
+  activeRounds(d,ok);paper(scored,ok);timeline(scored,ok&&!!scored);
   if(!ok){
    pointer=[];unpin();$('chart').replaceChildren();$('empty').hidden=false;put('empty',err||'Waiting for fresh market data');
    for(const id of ['btc','target','ya','na'])put(id,'—');

@@ -1,4 +1,9 @@
 # Edge · BTC 15-minute guide
+
+## V19 · Active paper rounds
+
+An additive independent experiment in the existing Round 2 database (active_v19 table). V17 and V18 remain intact. Each lane evaluates fresh price and book observations; strict signals may enter independently. If none appears, the first entry can use an explicitly labeled exploratory directional bias after minute 3 (Pullback), minute 4 (Sweep), or 5:30 (Breakout). Valid quotes, two checks, depth, spread and cutoff are still required. Up to three entries for Pullback/Sweep and two for Breakout, with subsequent entries requiring a strict setup. No fixed time exits. Reassess local candle, current price, book and adverse/profit moves on fresh ticks; confirm an exit condition twice and simulate the next executable bid. Otherwise hold to official settlement. Each exit is compared with the same fill held to settlement. This is an exploratory experiment, not evidence of profitability. It does not automatically retrain its decision rules. No real execution.
+
 ## V18 · parallel paper experiment
 
 Run `python -u guide.py` with the installed requirements. The original V17

@@ -83,7 +83,7 @@ def sweep(points, flow, depth=2):
     return None
 
 
-def decide(history, tick, read, bars):
+def decide(history, tick, read, bars, independent=False):
     if not bars or bars["cutoff"]!=tick["opened"]:
         return dict.fromkeys(RULES),"Waiting for completed BTC candles"
     depth=max(2,min(10,(bars["m30"]["high"]-bars["m30"]["low"])*.03))
@@ -96,7 +96,7 @@ def decide(history, tick, read, bars):
     points.reverse()
     flow = read.get("flow") or 0
     turn = sweep(points,flow,depth) if read["ready"] else None
-    fast = pullback([p for _,p in points],flow) if read["ready"] and not turn else None
+    fast = pullback([p for _,p in points],flow) if read["ready"] and (independent or not turn) else None
     bias = bars["ema20"]-bars["ema50"]
     if (fast=="UP" and bias<=0) or (fast=="DOWN" and bias>=0):
         fast=None
