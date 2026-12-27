@@ -1,4 +1,45 @@
 # Edge · BTC 15-minute guide
+## V17 · current paper comparison
+
+Run python -u guide.py. All three public traders use fresh two-sided books,
+one simulated contract, spread at most 2¢, an ask of 15–85¢, a second check
+1–7 seconds later, 1¢ slippage per fill and the existing modeled fees.
+Each lane retains its $20 lifetime loss limit and any pre-upgrade positions
+keep their old exits. The strategies below supersede the original scalp
+rules described later. The earlier learning experiments remain separate.
+
+* Pullback (trend slot) follows the 20/50 EMA bias of 200 completed 15m bars.
+  It also needs a local retracement and recovery near the short EMA,
+  matching 14-change relative strength and a confirming contract move.
+  Local indicators use irregular spot observations roughly 3 seconds apart.
+  Up to three entries. Request exit at +8¢, −12¢ or 60 seconds.
+* Sweep (reversal slot) looks for a breach of the preceding local range
+  followed by a return inside with book confirmation. Breach depth is 3%
+  of the last complete 30m range, bounded to $2–10. This is a price pattern,
+  not observed stop orders. Sweep takes precedence over Pullback. Up to
+  two entries. Request exit at +18¢, −16¢ or 300 seconds.
+* Both request early exits on opposing signals or 65 seconds remaining.
+  A later bid is required. Missed exits wait for official settlement.
+* Breakout (consensus slot) requires the opening five-minute high or low
+  to be exceeded on the corresponding side of the target. Require $2
+  clearance, increased to $5 against the last completed hourly bar.
+  One entry in [300,600) seconds. Hold to official settlement. A separate
+  hypothetical second contract on a confirmed 5¢ dip never alters scores.
+
+Kraken BTC/USD 15m history with Coinbase fallback uses only contiguous
+completed bars. Aggregate 30m and hourly candles at UTC boundaries. Reject
+the ongoing Kraken row and require history through the contract opening.
+Do not substitute a stale chart. Candle inputs never determine settlement.
+These are experimental adaptations. No volume profiles or order-flow
+inferences are used. The lookbacks and thresholds have no established edge.
+
+Current uses the durable styles_start marker. Lifetime includes earlier
+rules in each slot. The old period remains in the API. Performance compares
+net on finished windows in which at least one V17 trader entered and all
+V17 positions are closed. A skipped window earns zero for that trader.
+Entry counts and capital deployed can differ. These are separate results.
+
+
 
 Run `python -u guide.py` with the project requirements. This is the pinned Railway entry point. Numbered prototype uploads cannot change what runs. Only paper mode starts. A deployment with PAPER_REVIEW_SOURCE monitors the main status once a minute without creating positions.
 

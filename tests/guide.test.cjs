@@ -90,3 +90,11 @@ test('current scores exclude old tickets and preserve live state and lifetime',(
  assert.equal(Live.scores(d,true).scalps.lanes.trend.closed,4);
  assert.equal(d.scalps.recent.length,2);
 });
+test('new rules use the style cutoff while preserving lifetime history',()=>{
+ const d=packet();
+ d.period={started:1000,after_id:1,lanes:d.scalps.lanes};
+ d.styles={started:1050,after_id:3,lanes:d.scalps.lanes};
+ d.scalps.recent=[{id:4},{id:3},{id:2}];
+ assert.deepEqual(Live.scores(d).scalps.recent,[{id:4}]);
+ assert.equal(Live.scores(d,true).scalps.recent.length,3);
+});

@@ -4,7 +4,7 @@ const Live = (() => {
  const num=Number.isFinite;
  const pad=x=>String(x).padStart(2,'0');
  const lanes=['trend','reversal','consensus'];
- const names={trend:'Momentum',reversal:'Reversal',consensus:'Team'};
+ const names={trend:'Pullback',reversal:'Sweep',consensus:'Breakout'};
  const cash=(x,places=2)=>num(x)?'$'+Math.abs(x).toLocaleString('en-US',{minimumFractionDigits:places,maximumFractionDigits:places}):'—';
  const sign=x=>x>0?'+':x<0?'−':'';
  const dollars=x=>num(x)?sign(x)+cash(x):'—';
@@ -49,13 +49,13 @@ const Live = (() => {
   else if(open){
    title=open.exit_requested?'EXIT PENDING':'PAPER '+open.side;
    if(!open.exit_requested)side=open.side;
-   reason='Team in '+cents(open.price)+' · Exit estimate '+net(open.mark);
+   reason='Breakout · '+cents(open.price)+' entry · Holding to settlement';
   }else if(left>90&&read.votes?.consensus){
    if(lane.state==='Checking '+read.votes.consensus){
     title='CHECKING';reason='Testing '+read.votes.consensus+' on the next quote';
    }else if(lane.state!=='Watching')reason=lane.state;
   }else if(lane.state==='Cooldown')reason='Paper exit recorded · cooling down';
-  else if(lane.state==='Window limit')reason='Team finished three trades this window';
+  else if(lane.state==='Window limit')reason='Breakout already entered this window';
   return {ok:true,title,side,reason,left};
  }
  function describeMove(value,unit='btc'){
@@ -90,7 +90,7 @@ const Live = (() => {
  }
  function scores(d,lifetime=false){
   if(!d?.scalps||lifetime)return d;
-  const p=d.period;
+  const p=d.styles||d.period;
   if(!num(p?.started)||!Number.isInteger(p.after_id)||!lanes.every(k=>p.lanes?.[k]))return null;
   const adjusted=Object.fromEntries(lanes.map(k=>[k,{...d.scalps.lanes[k],...p.lanes[k]}]));
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
@@ -292,13 +292,13 @@ if(typeof document!=='undefined') (()=>{
  }
  function trials(host,f,ok){
   const box=el('section','','info-card');host.append(box);
-  box.append(el('h3','Learning trials · paper only'));
+  box.append(el('h3','Earlier models · separate learning trials'));
   if(!f?.lanes){sub(box,'Trials unavailable');return}
   sub(box,'Each trial compares selling early with holding the same contract. After '+f.minimum+' resolved markets, it chooses an exit or skips before seeing the outcome.');
   for(const k of ['consensus','reversal','trend']){
    const a=f.lanes[k],r=br(box);
    if(!a)continue;
-   row(r,({trend:'Momentum · breakout',reversal:'Reversal · retest',consensus:'Team · settlement'})[k],a.n+' resolved');
+   row(r,({trend:'Momentum · breakout',reversal:'Reversal · retest',consensus:'Legacy Team · settlement'})[k],a.n+' resolved');
    if(ok&&f.state?.[k])sub(r,f.state[k]);
    if(a.n){
     row(r,'Quick · '+a.quick_wins+'/'+a.n+' wins',net(a.quick),color(a.quick),'detail');
@@ -313,7 +313,7 @@ if(typeof document!=='undefined') (()=>{
    }
   }
   sub(box,'One contract per trial per market. Only finalized markets count. Skips earn zero. Small samples can mislead. Trials stay separate from lifetime totals.');
-  box.append(el('h3','Why Team waits'));
+  box.append(el('h3','Legacy signal checks'));
   for(const [title,counts] of [['Original',f.original],['Trial',f.trial]]){
    const ranked=Object.entries(counts||{}).sort((a,b)=>b[1]-a[1]);
    if(!ranked.length)continue;
@@ -322,13 +322,38 @@ if(typeof document!=='undefined') (()=>{
   }
   sub(box,'Most frequent signal checks since restart. These include repeat quotes and checks during open trades.');
  }
+ function compareStyles(host,d){
+  const b=d.standings;
+  if(!b)return;
+  const box=el('section','','info-card');host.append(box);
+  box.append(el('h3','Three traders · net after costs'));
+  sub(box,b.markets+' completed markets with at least one trade. Skips count as $0. Unfinished markets stay out.');
+  const order=lanes.slice().sort((a,c)=>b.lanes[c].net-b.lanes[a].net);
+  for(const k of order){
+   const v=b.lanes[k];
+   row(box,names[k]+' · '+v.closed+' closed',v.closed?net(v.net):'No trades',color(v.net));
+  }
+  sub(box,'One contract per entry. Traders can enter different numbers of times. Early rankings can change.');
+  const a=d.dip_test;
+  if(a){
+   box.append(el('h3','Breakout · second contract test'));
+   if(a.count){
+    row(box,'Matched trades',String(a.count));
+    row(box,'One contract',net(a.base));
+    row(box,'With second contract',net(a.base+a.extra));
+    row(box,'Extra cost',net(a.spent));
+    row(box,'Change in net',net(a.extra),color(a.extra));
+   }else sub(box,'Waiting for a qualifying dip and official result.');
+   sub(box,'Hypothetical only. A second contract costs more and can increase losses. Excluded from scores.');
+  }
+ }
  function paper(d,ok){
   const pos=$('positions'),host=$('content');
   const filters=$('filters');pos.replaceChildren();host.replaceChildren();filters.replaceChildren();filters.hidden=state.tab!=='tape';
   const s=d?.scalps;
-  const date=d?.period?.started;
+  const date=(d?.styles||d?.period)?.started;
   const since=num(date)?new Date(date*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})+' · '+et(date)+' ET':'';
-  put('since',state.lifetime?'All recorded paper trades':since?'Since '+since:'Loading score period…');
+  put('since',state.lifetime?'Includes previous strategies in each slot':since?'Since '+since:'Loading score period…');
   if(!s?.lanes||!lanes.every(k=>s.lanes[k])||!Array.isArray(s.recent)){sub(pos,'Waiting for strategy records');filters.hidden=true;return}
   const cols=el('div','','score-cols');
   for(const name of ['Strategy','Win rate','Net P&L'])cols.append(el('span',name));
@@ -339,7 +364,7 @@ if(typeof document!=='undefined') (()=>{
    card.setAttribute('aria-pressed',String(state.filter===k));card.setAttribute('aria-label','Filter paper trades for '+names[k]);
    card.onclick=()=>{state.filter=state.filter===k?'all':k;state.tab='tape';for(const id of ['tape','compare','models'])press(id,id==='tape');state.key='';render()};
    const current=o&&o.market===d?.last_tick?.market;
-   const status=!ok?'Paused':o&&!current?'Prior market pending':o?(o.exit_requested?'Exit pending':o.side+' @ '+cents(o.price)):(a.state||'Watching');
+   const status=!ok?'Paused':o&&!current?'Prior market pending':o?(o.exit_requested?'Exit pending':o.side+' @ '+cents(o.price)):(!d.guide?.bars?'Waiting for bars':a.state==='Watching'?({trend:'EMA · 60s scalp',reversal:'Reclaim · 5m swing',consensus:'5m range · hold'})[k]:(a.state||'Watching'));
    const title=el('div','','identity'),metrics=el('div','','metric'),profit=el('div','','metric');
    title.append(el('strong',names[k],'team-name'),el('small',status,'team-state '+(ok&&current?dir(o.side):'')));
    metrics.append(el('strong',score.closed?pc(score.rate):'—'),
@@ -349,9 +374,9 @@ if(typeof document!=='undefined') (()=>{
    card.dataset.lane=k;card.append(title,metrics,profit);
    grid.append(card);
   }
-  pos.append(el('p','After fees and slippage · Tap a strategy for trades','team-foot'));
+  pos.append(el('p','After costs · Compare traders in Performance','team-foot'));
   if(state.tab==='tape'){
-   for(const k of ['all',...lanes]){const b=el('button',k==='all'?'All teams':names[k]);b.type='button';b.setAttribute('aria-pressed',String(state.filter===k));b.onclick=()=>{state.filter=k;state.selected=null;state.key='';render()};filters.append(b);}
+   for(const k of ['all',...lanes]){const b=el('button',k==='all'?'All':names[k]);b.type='button';b.setAttribute('aria-pressed',String(state.filter===k));b.onclick=()=>{state.filter=k;state.selected=null;state.key='';render()};filters.append(b);}
    const trades=s.recent.filter(q=>q&&lanes.includes(q.lane)&&(state.filter==='all'||q.lane===state.filter));
    if(!trades.length)sub(host,'Waiting for the first paper trade in this view.');
    for(const q of trades){
@@ -365,6 +390,7 @@ if(typeof document!=='undefined') (()=>{
    }
    if(trades.length)sub(host,'Simulated fills · Tap for exit details.');
   }else if(state.tab==='compare'){
+   compareStyles(host,d);
    equity(host,s);
    for(const k of lanes){
     const a=s.lanes[k],p=d.paired?.[k],r=br(host);
@@ -375,11 +401,11 @@ if(typeof document!=='undefined') (()=>{
      row(r,'Avg win / loss',net(a.avg_win)+' / '+net(a.avg_loss),'','detail');
      row(r,a.markets+' markets · avg net per trade',net(a.pnl/a.closed),color(a.pnl),'detail');
     }
-    if(p){row(r,p.count+' matched · '+p.markets+' markets','Early '+net(p.scalp),'','detail');
+    if(p&&!(k==='consensus'&&!state.lifetime)){row(r,p.count+' matched · '+p.markets+' markets','Early '+net(p.scalp),'','detail');
      row(r,'Held '+net(p.hold),'Difference '+net(p.scalp-p.hold),color(p.scalp-p.hold),'detail')}
    }
    sub(host,'Matched trades compare an early exit with holding to settlement.');
-   host.append(el('h3','Lifetime results','group-title'));
+   host.append(el('h3','Lifetime · includes previous rules','group-title'));
    for(const k of lanes){
     const a=state.d.scalps.lanes[k];
     row(host,names[k]+' · '+a.closed+' closed',(a.closed?pc(a.wins/a.closed):'—')+' · '+dollars(a.pnl),color(a.pnl));
@@ -407,6 +433,19 @@ if(typeof document!=='undefined') (()=>{
   const g=d.guide,t=d.last_tick;
   const head=el('div','','market-explain');head.append(el('h3','Market snapshot'),el('p','What has already changed. Not a forecast or a trading recommendation.','info-note'));host.append(head);
   const section=(title,description)=>{const card=el('section','','info-card');card.append(el('h3',title),el('p',description,'info-note'));host.append(card);return card};
+  const b=g.bars;
+  if(b){
+   const context=section('Completed BTC candles',b.source+' · Last closed bars only. Live quotes and official settlement are separate.');
+   row(context,'15m EMA 20 / 50',cash(b.ema20)+' / '+cash(b.ema50));
+   row(context,'30m range',cash(b.m30.high-b.m30.low));
+   row(context,'1h change',dollars(b.h1.close-b.h1.open));
+   for(const [k,label] of [['m15','15 min'],['m30','30 min'],['h1','1 hour']]){
+    const bar=b[k],r=br(context);
+    row(r,label+' · closed '+et(bar.end)+' ET',dollars(bar.close-bar.open),color(bar.close-bar.open));
+    row(r,'Open / close',cash(bar.open)+' / '+cash(bar.close),'','detail');
+    row(r,'Low / high',cash(bar.low)+' / '+cash(bar.high),'','detail');
+   }
+  }else sub(host,'Waiting for complete higher-timeframe candles. New entries paused.');
   const move=section('Bitcoin price movement','Changes in the estimated BTC price, not dollars won or lost by a bot.');
   for(const [label,value] of [['Past 12 seconds',g.change],['Past 30 seconds',g.swing]]){
    const m=Live.describeMove(value);row(move,label,m.text,m.tone);
@@ -445,7 +484,7 @@ if(typeof document!=='undefined') (()=>{
   const secs=ok?Math.ceil(v.left):0;
   put('feed',ok?'Live · '+Math.max(0,Math.floor(now-t.at))+'s':err?'Paused':'Checking');
   put('clock',ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
-  const label={'WAIT':'Team is watching','CHECKING':'Paper check pending','PAPER UP':'Team paper UP','PAPER DOWN':'Team paper DOWN','EXIT PENDING':'Paper exit pending'};
+  const label={'WAIT':'Breakout watching','CHECKING':'Paper check pending','PAPER UP':'Breakout paper UP','PAPER DOWN':'Breakout paper DOWN','EXIT PENDING':'Paper exit pending'};
   put('read',label[v.title]||'Waiting for data',dir(v.side));put('why',v.reason);
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
   const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.filter,state.selected,v.reason].join('/');

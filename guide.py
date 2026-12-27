@@ -23,9 +23,11 @@ import opening
 import paper_lab
 import scalps
 import team
+import traders
+import candle_context
 from live_feed import LiveFeed, Waiting
 
-BUILD = "16.2"
+BUILD = "17.0"
 HERE = Path(__file__).parent
 PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
           "guide":{"reason":"Starting Edge"}, "history":[]}
@@ -116,7 +118,7 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now)
@@ -181,8 +183,10 @@ class Engine:
     def __init__(self, db, old, feed, now, audit=None):
         self.db,self.old,self.feed = db,old,feed
         self.audit = audit
+        self.candles = candle_context.Feed()
         self.start = baseline.setup(db, now)
         scalps.setup(db)
+        self.style_since,self.style_cutoff = traders.start(db,now)
         self.since, self.cutoff = scalps.score_start(db,now)
         self.team = team.Team()
         self.lab = None
@@ -211,6 +215,7 @@ class Engine:
                 print("Trial settlement paused",type(exc).__name__,flush=True)
                 self.lab = None
         self.paired = team.paired(self.db)
+        self.style_pairs = team.paired(self.db,self.style_cutoff)
         self.current_pairs = team.paired(self.db,self.cutoff)
         self.model = baseline.training(self.db)
         self.next_final = now+15
@@ -221,17 +226,21 @@ class Engine:
         for key,lane in (("baseline","main"),("confirmed","confirmation")):
             data["comparison"][key]["max_drawdown"] = drawdown(self.db,lane)
         # Old results and their training set stay distinct from new entries.
-        data.update(bot="Kalshi Edge Bot V16",build=BUILD,guide=read,earlier=self.earlier,
+        data.update(bot="Kalshi Edge Bot V17",build=BUILD,guide=read,earlier=self.earlier,
                     forward=self.lab.report() if self.lab else None,
                     prior_n=self.previous_model[2],paired=self.paired,
                     dip=dict(self.archive["dip"],bets=self.earlier["dip"]),
                     history=list(self.team.data) if ticker else [],
                     context=context(ticker,now),scalps=scalps.report(self.db,ticker,book),
                     forecast_audit=self.audit.snapshot if self.audit is not None else None)
-        current = scalps.report(self.db,ticker,after_id=self.cutoff) if self.cutoff else data["scalps"]
-        data["period"] = dict(started=self.since,after_id=self.cutoff,paired=self.current_pairs,
-            equity=current["equity"],lanes={k:{field:value for field,value in a.items()
-                if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
+        for key,since,cutoff,pairs in (("period",self.since,self.cutoff,self.current_pairs),
+                                       ("styles",self.style_since,self.style_cutoff,self.style_pairs)):
+            current = scalps.report(self.db,ticker,after_id=cutoff) if cutoff else data["scalps"]
+            data[key] = dict(started=since,after_id=cutoff,paired=pairs,
+                equity=current["equity"],lanes={k:{field:value for field,value in a.items()
+                    if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
+        data["dip_test"] = traders.dips(self.db)
+        data["standings"] = traders.standings(self.db,now)
         return data
 
     def step(self, clock=time.time):
@@ -248,13 +257,20 @@ class Engine:
         reasons = (read["reason"],)*2
         if book:
             # Exits continue during the entry cutoff, even with no votes.
-            scalps.step(self.db,*window,at,book,read["votes"])
+            bars = self.candles.snapshot
+            if not bars or bars["cutoff"]!=window[1]:
+                bars = None
+            votes,why = traders.decide(self.team.data,tick,read,bars)
+            scalps.step(self.db,*window,at,book,votes,tick)
             if self.lab:
                 try:
                     self.lab.tick(window,target,self.team.recent,read,book)
                 except Exception as exc:
                     print("Trial paused",type(exc).__name__,flush=True)
                     self.lab = None
+            # Keep historical research inputs unchanged. Publish only actual votes.
+            read = dict(read,votes=votes,reason=why,bars=bars)
+            reasons = (why,why)
             if read["ready"] and len(self.team.recent)>=12:
                 try:
                     reasons = self.team.confirm.check(self.db,window,at,tick["fair_up"],book,
@@ -308,6 +324,7 @@ def main():
           closing(sqlite3.connect(legacy.DB,timeout=3)) as old,
           requests.Session() as session, ThreadPoolExecutor(max_workers=6) as pool):
         engine = Engine(db,old,LiveFeed(session,pool),time.time(),audit=audit)
+        threading.Thread(target=engine.candles.run,daemon=True).start()
         print("EDGE prior counts",[(k,v["settled"]) for k,v in engine.archive.items()],flush=True)
         previous = None
         last_log = 0

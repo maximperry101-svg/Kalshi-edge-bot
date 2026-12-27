@@ -35,7 +35,7 @@
   </div>
   <div class="lineup toggles"><span id="legend">Dashed line · target</span><div class="seg" aria-label="Chart data" role="group"><button id="spot" aria-pressed="true">BTC</button><button id="odds" aria-pressed="false">UP odds</button></div></div>
   <div class="call">
-    <div class="lineup"><strong id="read">Team is watching</strong><span id="motion">Paper only</span></div>
+    <div class="lineup"><strong id="read">Breakout watching</strong><span id="motion">Paper only</span></div>
     <div id="why">Waiting for two fresh readings</div>
     <div id="quick" hidden></div>
   </div>
@@ -61,11 +61,12 @@
  <div class="explain">
   <p><b>UP and DOWN</b> show the current cost to enter one contract at the ask. The bid is the price available to sell. Quotes are sampled and can move before a fill.</p>
   <p><b>BTC estimate</b> is the median of at least three spot sources. Kalshi compares its official final-minute index average with its opening target. Even a fresh estimate can differ. Guide entries stop with 90 seconds left.</p>
-  <p><b>Team is watching</b> means the team has no confirmed simulated position on the current market. Momentum follows a move lasting about 12 and 30 seconds. Reversal looks for a turn near a recent high or low. Team requires the book to agree and an estimated margin above trading costs. These are experiments. No win rate is guaranteed.</p>
-  <p><b>Paper results</b> show completed simulated outcomes for this window only, after modeled fees and slippage. Tap a result to inspect the recorded entry and exit. Win/loss refers to simulated net, not a prediction. Tap or drag the market chart to pin a sampled reading; use Latest to return.
-  </p><p><b>Paper entries</b> require two observations. Each strategy holds one simulated contract at a time and can try up to three times per market with a 20-second pause between trades. A simulated entry pays the ask plus 1¢. An exit receives a later bid less 1¢. Both fills include estimated taker fees.</p>
-  <p><b>Paper exits</b> begin at an estimated +4¢ or −12¢ after costs, a signal reversal, a 75-second hold or 65 seconds remaining. The next available quote determines the fill, so losses can be larger. Missed exits wait for the official result. Each strategy has its own $20 cumulative loss limit.</p>
-  <p><b>Current</b> counts entries made after the scoreboard restart. Lifetime includes earlier trades. Both views show open positions and the same live quotes. Changing the view leaves training and loss limits intact.</p>
+  <p><b>Pullback · scalp.</b> A short dip and recovery must agree with the 20 and 50 exponential moving averages on completed 15-minute candles, short-term relative strength and the contract book. Up to three entries. Exit triggers at +8¢, −12¢ or 60 seconds.</p>
+  <p><b>Sweep · swing.</b> Price must move beyond a recent high or low and return inside the range with a confirming book move. The last 30-minute range sets the required overshoot. Up to two entries. Exit triggers at +18¢, −16¢ or five minutes.</p>
+  <p><b>Breakout · hold.</b> One entry from minute five until minute ten. Price must clear the opening five-minute range and be on the same side of the target. The buffer is $2, or $5 against the last hourly candle. Hold until the official result.</p>
+  <p><b>Paper fills.</b> Two qualifying quotes, a spread up to 2¢ and one contract. Entry adds 1¢ to the ask. Early exits also trigger on an opposite signal or with 65 seconds left and use a later bid less 1¢. Both fills include modeled fees. Missed exits wait for the official result. Each lane keeps its $20 cumulative paper loss limit across versions.</p>
+  <p><b>Dip test.</b> Before minute ten, after at least ten seconds in a Breakout trade, test one extra contract if its ask dips at least 5¢ on two checks and BTC remains on the same side of the target. This comparison only appears in Performance.</p>
+  <p><b>Current</b> starts with the three new rules. Lifetime combines each slot with its earlier history (Momentum, Reversal and Team respectively). The earlier learning trials keep independent records.</p>
   <p><b>Performance</b> uses independent closed-trade totals, including modeled costs. The cumulative curves use closed trade counts (not shared clock times); open positions are excluded. These simulations can lose money and are not live trade advice. Results compare selling early and holding the same entries to settlement. Results overlap across strategies. Each net total stands alone. The guide uses public data and cannot place orders.</p>
   <p id="contract">Waiting for contract details</p>
   <div class="links"><a href="https://help.kalshi.com/en/articles/13823838-crypto-markets" target="_blank" rel="noopener">Settlement rules</a><a href="https://kalshi.com/fee-schedule" target="_blank" rel="noopener">Fees</a></div>

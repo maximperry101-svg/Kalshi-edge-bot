@@ -45,6 +45,8 @@ class GuideTests(TestCase):
         self.feed = Mock(spec=live_feed.LiveFeed)
         self.feed.final.return_value = None
         self.engine = guide.Engine(self.db,self.old,self.feed,T)
+        self.engine.candles.snapshot=dict(cutoff=T,ema20=49500,ema50=49400,
+            m30=dict(high=49520,low=49490),h1=dict(open=49490,close=49500))
 
     def quote(self, sec, p=49500, q=None, window=WINDOW, age=0, book_age=0):
         at = T + sec
@@ -57,9 +59,12 @@ class GuideTests(TestCase):
 
     def ramp(self, n):
         # Two gradual rises with separate, executable exit quotes in one window.
+        for i in range(-40,0):
+            self.quote(141+i*3,49486+i*.75,book(4100))
         for i in range(n):
-            ask = 4150+50*i+(1100 if 12<=i<19 or i>=30 else 0)
-            out = self.quote(21+i*3,49486+i*.75,book(ask))
+            ask = 4150+50*i+(1500 if 12<=i<19 or i>=30 else 0)
+            dip = 7 if i in (8,26) else 0
+            out = self.quote(141+i*3,49486+i*.75-dip,book(ask))
         return out
 
     def test_independent_audit_receives_observations_without_controlling_trades(self):
@@ -97,12 +102,19 @@ class GuideTests(TestCase):
         self.assertEqual(self.engine.paired["trend"],pair)
 
     def test_reversal_consensus_and_missed_exit(self):
-        # Genuine local low, recovery, and matching market move.
-        for i in range(14):
-            p = 49530-3*i if i<=8 else 49506+(i-8)*1.5
-            d = self.quote(21+i*3,p,book(5400+100*max(0,i-9)))
+        # A sweep only, followed by a distinct opening breakout.
+        for i in range(101):
+            p = 49500+(i%10)
+            if i==96: p=49495
+            if i in (97,98,99): p=49504
+            if i==100: p=49515
+            d=self.quote(3*i,p,book(5100 if i<97 else 5400))
+            if i==98:
+                self.assertEqual(d["guide"]["votes"]["reversal"],"UP")
+                self.assertIsNone(d["guide"]["votes"]["consensus"])
+                self.assertIsNone(d["guide"]["votes"]["trend"])
+        d=self.quote(303,49515,book(5400))
         self.assertEqual(d["guide"]["votes"]["consensus"],"UP")
-        self.assertGreater(d["guide"]["margin"],d["guide"]["hurdle"])
         for key in ("reversal","consensus"):
             self.assertEqual(d["scalps"]["lanes"][key]["open"]["side"],"UP")
         d = self.quote(905,49450,book(),NEXT)
@@ -118,13 +130,13 @@ class GuideTests(TestCase):
             self.assertIsNone(d["scalps"]["lanes"][key]["open"])
 
     def test_missing_book_resets_confirmation_and_market_rollover_resets_chart(self):
-        d = self.ramp(11)
+        d = self.ramp(10)
         self.assertEqual(d["guide"]["votes"]["trend"],"UP")
-        d = self.quote(54,49501)
+        d = self.quote(171,49501)
         self.assertIsNone(d["last_tick"]["yes_ask"])
         self.assertFalse(d["guide"]["ready"])
         self.assertFalse(any(d["guide"]["votes"].values()))
-        d = self.quote(57,49502,book())
+        d = self.quote(174,49502,book())
         self.assertFalse(d["guide"]["ready"])
         self.assertFalse(d["scalps"]["recent"])
         d = self.quote(849,49520,book())

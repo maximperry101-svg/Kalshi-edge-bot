@@ -6,6 +6,7 @@ three strategies are parallel experiments; never add their returns together.
 import math
 import re
 import sqlite3
+import traders
 
 from opening import DOLLAR, fee
 
@@ -39,6 +40,7 @@ def setup(db):
     _last_at = None
     _equity_cache.clear()
     db.row_factory = sqlite3.Row
+    traders.setup(db)
     with db:
         db.execute("""CREATE TABLE IF NOT EXISTS scalps (
             id INTEGER PRIMARY KEY,
@@ -100,13 +102,17 @@ def _manage(db, row, window, at, quotes, vote):
                    pnl=?,reason=trigger_reason WHERE id=? AND exited IS NULL""",
                    (at, *sale, row["id"]))
         return "Cooldown"
+    style = db.execute("SELECT 1 FROM styles_v1 WHERE trade=?", (row["id"],)).fetchone()
+    duration,take,stop = traders.RULES[row["lane"]][:3] if style else (MAX_HOLD,TAKE,STOP)
+    if duration is None:
+        return "Holding to settlement"
     if at >= row["closes"] - EXIT_BEFORE_CLOSE:
         reason = "Closing window"
-    elif at - row["entered"] >= MAX_HOLD:
+    elif at - row["entered"] >= duration:
         reason = "Time limit"
-    elif sale and sale[3] <= STOP:
+    elif sale and sale[3] <= stop:
         reason = "Stop"
-    elif sale and sale[3] >= TAKE:
+    elif sale and sale[3] >= take:
         reason = "Profit target"
     elif vote in ("UP", "DOWN") and vote != row["side"]:
         reason = "Signal reversed"
@@ -117,11 +123,14 @@ def _manage(db, row, window, at, quotes, vote):
     return "Exit pending"
 
 
-def _lane(db, lane, window, at, quotes, vote):
+def _lane(db, lane, window, at, quotes, vote, tick=None):
     ticker, opened, closes = window
     check = _pending.pop(lane, None)
     row = db.execute("SELECT * FROM scalps WHERE lane=? AND exited IS NULL", (lane,)).fetchone()
+    limit,spread = traders.RULES[lane][3:] if tick else (MAX_ENTRIES,300)
     if row:
+        if tick and lane=="consensus" and row["market"]==ticker:
+            traders.dip_check(db,row,at,quotes,tick,_pending)
         return _manage(db, row, window, at, quotes, vote)
     if at < opened + MIN_AGE or at >= closes - LAST_ENTRY:
         return "Entry window closed"
@@ -129,14 +138,16 @@ def _lane(db, lane, window, at, quotes, vote):
         FROM scalps WHERE market=? AND lane=?""", (ticker, lane)).fetchone()
     if n and (opened != start or closes != end):
         return "Market timing changed"
-    if n >= MAX_ENTRIES:
+    if n >= limit:
         return "Window limit"
     if last is not None and at - last < COOLDOWN:
         return "Cooldown"
+    if tick and lane=="consensus" and not 300<=at-opened<600:
+        return "Building 5m range" if at-opened<300 else "Window passed"
     if vote not in ("UP", "DOWN"):
         return "Watching"
-    if quotes["yes"][0] + quotes["no"][0] - DOLLAR > 3 * CENT:
-        return "Spread above 3¢"
+    if quotes["yes"][0] + quotes["no"][0] - DOLLAR > spread:
+        return f"Spread above {spread//CENT}¢"
     if min(quotes["yes"][1], quotes["no"][1]) < 1:
         return "Thin book"
     ask = quotes["yes" if vote == "UP" else "no"][0]
@@ -151,13 +162,17 @@ def _lane(db, lane, window, at, quotes, vote):
     net = db.execute("SELECT COALESCE(SUM(pnl),0) FROM scalps WHERE lane=?", (lane,)).fetchone()[0]
     if net - price - cost < -LIMIT:
         return "Loss limit"
-    db.execute("""INSERT INTO scalps(lane,market,opened,closes,side,signal,signal_ask,
+    ticket = db.execute("""INSERT INTO scalps(lane,market,opened,closes,side,signal,signal_ask,
                   entered,ask,price,entry_fee) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                (lane, *window, vote, check[1], check[2], at, ask, price, cost))
+    if tick:
+        db.execute("INSERT INTO styles_v1(trade,target) VALUES(?,?)",(ticket.lastrowid,tick["target"]))
+        if lane=="consensus":
+            return "Holding to settlement"
     return "Holding"
 
 
-def step(db, ticker, opened, closes, at, quotes, votes):
+def step(db, ticker, opened, closes, at, quotes, votes, tick=None):
     """One distinct observation, timestamped on receipt, never a backfilled candle."""
     global _window, _last_at
     if (not isinstance(ticker, str) or not re.fullmatch(r"KXBTC15M-[A-Z0-9-]+", ticker)
@@ -175,7 +190,7 @@ def step(db, ticker, opened, closes, at, quotes, votes):
         with db:
             db.execute("BEGIN IMMEDIATE")
             for lane in LANES:
-                _states[lane] = _lane(db, lane, window, at, quotes, votes.get(lane))
+                _states[lane] = _lane(db, lane, window, at, quotes, votes.get(lane), tick)
     except Exception:
         clear()
         raise
