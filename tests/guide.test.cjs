@@ -117,6 +117,9 @@ test('recorded active paper entry is shown only for the current fresh window',()
  const d=packet(),t=d.last_tick,l={trade:{entered:t.opened+20,price:.48,kind:'exploration',exited:null,side:'UP'}};
  assert.equal(Live.recordedTrade(l,true,t).closed,false);
  assert.equal(Live.recordedTrade(l,true,t).price,.48);
+ assert.equal(Live.paperSide(Live.recordedTrade(l,true,t)),'UP');
+ assert.equal(Live.paperSide({side:'DOWN'}),'DOWN');
+ assert.equal(Live.paperSide({side:null}),'Not recorded');
  assert.equal(Live.recordedTrade(l,false,t),null);
  l.trade.exited=t.at-2;l.trade.pnl=-.04;
  assert.equal(Live.recordedTrade(l,true,t).closed,true);

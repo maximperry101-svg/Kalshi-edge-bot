@@ -262,5 +262,5 @@ class ActiveRound:
                                price=r["price"]/10000,kind=r["kind"],exited=r["exited"],
                                exit_price=r["exit_price"]/10000 if closed else None,
                                pnl=r["pnl"]/10000 if closed else None,
-                               side=r["side"] if closed else None,reason=r["exit_reason"] if closed else None))
+                               side=r["side"],reason=r["exit_reason"] if closed else None))
         return dict(lanes=lanes,market=market,recent=recent,equity=equity)

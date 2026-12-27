@@ -71,6 +71,9 @@ const Live = (() => {
           closed:num(q.exited)&&q.exited>=q.entered&&q.exited<=t.at&&num(q.pnl),
           side:q.side==='UP'||q.side==='DOWN'?q.side:'',pnl:q.pnl};
  }
+ function paperSide(q){
+  return q?.side==='UP'?'UP':q?.side==='DOWN'?'DOWN':'Not recorded';
+ }
  function activeRecords(a,filter='all'){
   if(!Array.isArray(a?.recent))return [];
   return a.recent.filter(q=>q&&lanes.includes(q.lane)&&(filter==='all'||filter===q.lane)&&Number.isInteger(q.id)&&num(q.entered)&&num(q.price))
@@ -129,7 +132,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,activeRecords,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperSide,activeRecords,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -140,7 +143,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'tv',tab:'tape',activeTab:'trading',activeFilter:'all',activeLimit:15,key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
+ const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'all',activeLimit:15,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -152,7 +155,7 @@ if(typeof document!=='undefined') (()=>{
  function chart(d){
   const t=d.last_tick,btc=state.chart==='spot',svg=$('chart'),w=svg.clientWidth,h=svg.clientHeight;
   press('spot',btc);press('odds',!btc);
-  put('legend',btc?'Dashed line · target':'UP bid / ask midpoint');
+  put('legend',btc?'BTC price · dashed line = target':'UP bid / ask midpoint');
   svg.setAttribute('aria-label',btc?'BTC estimate against the official target':'UP contract midpoint over this market');
   const rows=d.history.map(([at,spot,y,n])=>[at,btc?spot:num(y)&&num(n)?(1+y-n)/2:null]);
   const vals=rows.map(r=>r[1]).filter(num);
@@ -397,8 +400,8 @@ if(typeof document!=='undefined') (()=>{
    const q=Live.recordedTrade(l,current,d.last_tick);
    if(q){
     const recorded=q.closed?'Last completed paper entry':'Recorded paper entry';
-    row(r,recorded,cents(q.price),'','detail');
-    sub(r,q.kind+' · '+et(q.entered,true)+' ET'+(q.closed&&q.side?' · '+q.side:''));
+    row(r,recorded,Live.paperSide(q)+' · '+cents(q.price),dir(q.side),'detail');
+    sub(r,q.kind+' · '+et(q.entered,true)+' ET');
     if(q.closed)row(r,'Closed simulated result',net(q.pnl),color(q.pnl),'detail');
     else sub(r,'Open simulation · no realized result yet');
    }else if(current)sub(r,'No paper entry recorded this window.');
@@ -413,7 +416,7 @@ if(typeof document!=='undefined') (()=>{
    row(r,'All-time: '+l.closed+' finished'+(l.closed?' · '+pc(l.wins/l.closed)+' win rate':''),l.closed?dollars(l.net):'—',color(l.net),'detail');
    host.append(r);
   }
-  sub(host,'Simulated results after costs. Each team is independent; no combined profit or live recommendation.');
+  sub(host,'Paper records only: UP means the bot entered a virtual above-target contract; DOWN means below-target. Waiting means no entry. These are recorded actions, not predictions or recommendations.');
   activeTape(host,a,ok);
  }
  function activeTape(host,a,ok){
@@ -435,10 +438,11 @@ if(typeof document!=='undefined') (()=>{
    const card=el('div','','study-trade'),top=el('div','','lineup');
    top.append(el('strong',names[q.lane]),el('span',closed?'CLOSED':ok?'OPEN':'LAST REPORTED OPEN',closed?'study-closed':'study-open'));
    card.append(top);
-   row(card,'Recorded entry',cents(q.price),'','detail');
-   sub(card,new Date(q.entered*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})+' · '+et(q.entered,true)+' ET · '+(q.kind==='exploration'?'Exploratory':'Strict setup')+(closed&&q.side?' · '+q.side:''));
+   row(card,'Paper entry',Live.paperSide(q)+' · '+cents(q.price),dir(q.side),'detail');
+   sub(card,new Date(q.entered*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})+' · '+et(q.entered,true)+' ET · '+(q.kind==='exploration'?'Exploratory':'Strict setup'));
    if(closed){
     row(card,'Closed result',net(q.pnl),color(q.pnl),'detail');
+    if(num(q.exit_price))row(card,'Paper exit',cents(q.exit_price),'','detail');
     sub(card,'Closed '+et(q.exited,true)+' ET'+(q.reason?' · '+q.reason:''));
    }else sub(card,'Entry recorded; no realized result yet.');
    host.append(card);
@@ -628,7 +632,11 @@ if(typeof document!=='undefined') (()=>{
   const scored=Live.scores(d,state.lifetime);
   activeRounds(d,ok);paper(scored,ok);timeline(scored,ok&&!!scored);
   if(!ok){
-   pointer=[];unpin();$('chart').replaceChildren();$('empty').hidden=false;put('empty',err||'Waiting for fresh market data');
+   pointer=[];unpin();
+   if(state.chart!=='tv'&&state.lastChart){
+    chart(state.lastChart);
+    put('legend','Last recorded chart · feed paused');
+   }else{$('chart').replaceChildren();$('empty').hidden=false;put('empty',err||'Waiting for fresh market data');}
    for(const id of ['btc','target','ya','na'])put(id,'—');
    for(const id of ['yb','nb'])put(id,'bid —');
    put('motion','Paper only');put('gap','Checking prices','');put('expiry','Target');put('change','');
@@ -642,6 +650,7 @@ if(typeof document!=='undefined') (()=>{
   put('spread',num(t.spread)?'Spread '+cents(t.spread):'Book unavailable');
   put('sources',Object.keys(t.feeds).length+' feeds · BTC proxy');
   put('contract',t.market+' · '+et(t.opened)+' to '+et(t.closes)+' ET');
+  state.lastChart=d;
   if(state.chart!=='tv')chart(d);
  }
  let request=null,timer;
@@ -696,7 +705,7 @@ if(typeof document!=='undefined') (()=>{
  // Mount the widget just once. Price polls and tab changes preserve its controls.
  const fallback=setTimeout(()=>{
   if(window.customElements?.get('tv-advanced-chart'))return;
-  put('tvWait','TradingView unavailable. Select BTC target or UP odds.');
+  put('tvWait','TradingView unavailable. Select BTC chart or UP odds.');
   if(state.chart==='tv')switchChart('spot');
  },12000);
  window.customElements?.whenDefined('tv-advanced-chart').then(()=>{
