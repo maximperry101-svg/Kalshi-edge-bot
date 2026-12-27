@@ -67,3 +67,33 @@ class ActiveTest(unittest.TestCase):
         feed=Mock();feed.final.return_value="yes";self.a.settle(feed,901)
         row=self.db.execute("SELECT * FROM active_v19 WHERE lane='trend'").fetchone()
         self.assertGreater(row["hold"],0)
+
+
+    def test_recent_record_lifecycle_and_independent_progress(self):
+        for i in range(0,361,3):
+            result=self.tick(i,100+i*.03)
+        self.assertEqual(len(result["recent"]),3)
+        self.assertTrue(all(r["exited"] is None and r["pnl"] is None and r["side"] is None for r in result["recent"]))
+        self.assertEqual([result["lanes"][k]["open"] for k in result["lanes"]],[1,1,1])
+        self.assertTrue(all(v==[[0,0.0]] for v in result["equity"].values()))
+        feed=Mock();feed.final.return_value="yes"
+        self.a.settle(feed,901)
+        r=self.a.report(None,None)
+        self.assertEqual(len(r["recent"]),3)
+        self.assertTrue(all(q["exited"] is not None and q["pnl"] is not None for q in r["recent"]))
+        for k,v in r["lanes"].items():
+            self.assertEqual(v["total"],1)
+            self.assertEqual(v["open"],0)
+            self.assertEqual(v["wins"]+v["losses"]+v["flat"],v["closed"])
+            self.assertEqual(r["equity"][k][-1],[v["closed"],v["net"]])
+
+    def test_history_is_bounded_but_progress_includes_all_closed_entries(self):
+        self.db.executemany("""INSERT INTO active_v19(lane,market,closes,side,entered,price,entry_fee,kind,
+            exited,exit_price,exit_fee,pnl) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            [("trend",f"KXBTC15M-{i}",i*900+900,"UP",i*900+30,5000,0,"setup",i*900+40,5100,0,100) for i in range(201)])
+        r=self.a.report(None,None)
+        self.assertEqual(len(r["recent"]),90)
+        self.assertEqual(r["lanes"]["trend"]["closed"],201)
+        self.assertLessEqual(len(r["equity"]["trend"]),162)
+        self.assertEqual(r["equity"]["trend"][-1],[201,2.01])
+        self.assertEqual(r["equity"]["reversal"],[[0,0.0]])

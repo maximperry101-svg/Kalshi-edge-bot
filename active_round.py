@@ -1,4 +1,5 @@
 """Independent active paper rounds. V17 and V18 remain unchanged."""
+import math
 import statistics
 
 import traders
@@ -49,6 +50,7 @@ class ActiveRound:
         self.db=db
         self.pending={}
         self.states={}
+        self.equity_cache={}
         self.key=None
         self.last=None
         with db:
@@ -203,14 +205,34 @@ class ActiveRound:
                     WHERE market=? AND closes<=? AND hold IS NULL""",(side,now,side,side,market,now))
                 print("V19 round finalized",market,result,flush=True)
 
+    def equity_curve(self,lane,closed,total):
+        """Historical realized results, independent of open paper positions."""
+        key=(closed,total)
+        cached=self.equity_cache.get(lane)
+        if cached and cached[0]==key:
+            return cached[1]
+        stride=max(1,math.ceil(closed/160))
+        points=[[0,0.0]]
+        if closed:
+            for n,pnl in self.db.execute("""WITH ledger AS (
+                SELECT row_number() OVER (ORDER BY exited,id) n,
+                       sum(pnl) OVER (ORDER BY exited,id ROWS UNBOUNDED PRECEDING) total
+                FROM active_v19 WHERE lane=? AND pnl IS NOT NULL)
+                SELECT n,total FROM ledger WHERE n%?=0 OR n=? ORDER BY n""",(lane,stride,closed)):
+                points.append([n,pnl/10000])
+        self.equity_cache[lane]=(key,points)
+        return points
+
     def report(self,market,book):
         db=self.db
         lanes={}
+        equity={}
         for lane in LANES:
-            n,w,net,avg,m,paired,hold,managed,exploration=db.execute("""SELECT count(pnl),
+            n,w,net,avg,m,paired,hold,managed,exploration,total,losses_all,flat_all=db.execute("""SELECT count(pnl),
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl),0),avg(min(exited,closes)-entered),count(DISTINCT market),
                 count(hold),coalesce(sum(hold),0),coalesce(sum(CASE WHEN hold IS NOT NULL THEN pnl END),0),
-                coalesce(sum(kind='exploration'),0) FROM active_v19 WHERE lane=?""",(lane,)).fetchone()
+                coalesce(sum(kind='exploration'),0),count(*),coalesce(sum(pnl<0),0),
+                coalesce(sum(pnl=0),0) FROM active_v19 WHERE lane=?""",(lane,)).fetchone()
             row=db.execute("SELECT * FROM active_v19 WHERE lane=? AND market=? ORDER BY id DESC LIMIT 1",
                            (lane,market)).fetchone()
             trade=None
@@ -225,9 +247,20 @@ class ActiveRound:
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl<0),0),coalesce(sum(pnl=0),0),
                 coalesce(sum(pnl),0),coalesce(sum(exited IS NULL),0)
                 FROM active_v19 WHERE lane=? AND market=?""",(lane,market)).fetchone()
-            lanes[lane]=dict(closed=n,wins=w,net=net/10000,avg_seconds=avg,markets=m,paired=paired,
+            equity[lane]=self.equity_curve(lane,n,net)
+            lanes[lane]=dict(closed=n,wins=w,losses=losses_all,flat=flat_all,total=total,open=total-n,net=net/10000,avg_seconds=avg,markets=m,paired=paired,
                              hold=hold/10000,managed=managed/10000,exploration=exploration,
                              state=self.states.get(lane,"Checking fresh prices"),trade=trade,round_entries=count,
                              window=dict(entries=count,closed=closed,wins=wins,losses=losses,
                                          flat=flat,net=net_now/10000,open=open_now))
-        return dict(lanes=lanes,market=market)
+        # Bounded view of the recorded ledger. No model votes or recommendations.
+        recent=[]
+        for r in db.execute("""SELECT id,lane,market,entered,price,kind,exited,exit_price,pnl,side,exit_reason
+                FROM active_v19 ORDER BY id DESC LIMIT 90"""):
+            closed=r["pnl"] is not None and r["exited"] is not None
+            recent.append(dict(id=r["id"],lane=r["lane"],market=r["market"],entered=r["entered"],
+                               price=r["price"]/10000,kind=r["kind"],exited=r["exited"],
+                               exit_price=r["exit_price"]/10000 if closed else None,
+                               pnl=r["pnl"]/10000 if closed else None,
+                               side=r["side"] if closed else None,reason=r["exit_reason"] if closed else None))
+        return dict(lanes=lanes,market=market,recent=recent,equity=equity)

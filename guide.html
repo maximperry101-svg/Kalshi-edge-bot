@@ -46,6 +46,10 @@
    <div id="empty">Checking the current contract…</div><div id="crosshair" hidden></div><div id="tip" hidden></div>
   </div>
   </div>
+  <div class="study-tabs" role="group" aria-label="Active paper study views">
+   <button id="activeTrading" type="button" aria-pressed="true">Trading</button>
+   <button id="activePerformance" type="button" aria-pressed="false">Performance</button>
+  </div>
   <div id="activeRounds" aria-live="polite"></div>
   <div class="call">
     <div class="lineup"><strong id="read">Paper engine checking</strong><span id="motion">Paper only</span></div>
@@ -67,7 +71,7 @@
   <div class="lineup section-head"><h2>Separate strict study</h2><div class="seg" role="group" aria-label="Score period"><button id="current" aria-pressed="true">Current</button><button id="lifetime" aria-pressed="false">Lifetime</button></div></div>
   <div id="since"></div>
   <div id="positions" aria-live="polite"></div>
-  <div class="lineup tabs" role="group" aria-label="Paper trading panels"><button id="tape" aria-pressed="true">Trades</button><button id="compare" aria-pressed="false">Performance</button><button id="models" aria-pressed="false">Market info</button></div>
+  <div class="lineup tabs" role="group" aria-label="Paper trading panels"><button id="tape" aria-pressed="true">Strict trades</button><button id="compare" aria-pressed="false">Strict performance</button><button id="models" aria-pressed="false">Market info</button></div>
   <div id="filters" class="filters" hidden aria-label="Filter recent paper trades"></div>
   <div id="content"></div>
   </details>

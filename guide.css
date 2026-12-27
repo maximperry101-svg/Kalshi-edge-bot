@@ -232,3 +232,14 @@ body.tight .chart-picker{margin:5px 0}
 .strict-study>summary{padding:10px 0;font-weight:680;cursor:pointer}
 body.tight #activeRounds:not(:empty){padding:7px;margin:5px 0}
 body.tight .study-row{padding:5px 0}
+
+.study-tabs{display:flex;gap:6px;margin:12px 0 0;padding:4px;border:1px solid var(--line);border-radius:10px;background:#0c131d}
+.study-tabs button{flex:1;min-height:44px;border-radius:7px;font-size:.92rem;font-weight:700}
+.study-tabs button[aria-pressed=true]{background:#243147;color:var(--ink);outline:1px solid var(--lilac)}
+.study-filters{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.study-filters button{min-height:38px;padding:5px 9px;border:1px solid var(--line);border-radius:7px;font-size:.78rem}
+.study-filters button[aria-pressed=true]{outline:1px solid var(--lilac);background:#243147;color:var(--ink)}
+.study-trade{padding:10px;border:1px solid var(--line);border-radius:8px;margin:7px 0;background:#0d151f}
+.study-closed,.study-open{font-size:.7rem;letter-spacing:.02em;font-weight:650;color:var(--sub)}
+.study-open{color:var(--ink);background:#253240;padding:3px 7px;border-radius:5px}
+.study-more{display:block;min-height:44px;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:#14202c;font-weight:650}
