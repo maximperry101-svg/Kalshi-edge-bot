@@ -9,6 +9,7 @@
 <title>Edge | Bitcoin · 15 min</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%234be3b3'/%3E%3Cpath d='M6 25l8-15h5l-8 15zm8 0 8-15h5l-8 15zm8 0 4-8 4 8z' fill='%230a1218'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/guide.css">
+<script type="module" async src="https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js"></script>
 <script defer src="/guide.js"></script>
 </head>
 <body>
@@ -28,12 +29,23 @@
    <div><div class="label">Time left</div><strong id="clock">—:—</strong></div>
   </div>
   <div class="lineup"><b id="gap">Waiting for data</b><span id="change"></span></div>
-  <div class="lineup charthead"><span class="kicker">Market window · ET</span><button id="latest" class="view-btn" type="button" aria-pressed="true">Latest</button></div>
+  <div class="seg chart-picker" aria-label="Chart data" role="group">
+   <button id="tv" aria-pressed="true">TradingView</button>
+   <button id="spot" aria-pressed="false">BTC target</button>
+   <button id="odds" aria-pressed="false">UP odds</button>
+  </div>
+  <div id="tvPanel">
+   <tv-advanced-chart symbol="CRYPTO:BTCUSD" interval="15" timezone="America/Chicago" allow-symbol-change theme="dark" autosize></tv-advanced-chart>
+   <p id="tvWait" role="status">Loading TradingView…</p>
+  </div>
+  <p id="tvNote" class="micro">Chart defaults to Chicago time · Edge stays on BTC in ET</p>
+  <div id="edgeChart" hidden>
+  <div class="lineup charthead"><span id="legend">Dashed line · target</span><button id="latest" class="view-btn" type="button" aria-pressed="true">Latest</button></div>
   <div class="plot" id="plot" tabindex="0" aria-label="Inspect chart readings. Use left and right arrow keys or tap the chart.">
    <svg id="chart" role="img" aria-label="15-minute Bitcoin estimate and contract target"></svg>
    <div id="empty">Checking the current contract…</div><div id="crosshair" hidden></div><div id="tip" hidden></div>
   </div>
-  <div class="lineup toggles"><span id="legend">Dashed line · target</span><div class="seg" aria-label="Chart data" role="group"><button id="spot" aria-pressed="true">BTC</button><button id="odds" aria-pressed="false">UP odds</button></div></div>
+  </div>
   <div class="call">
     <div class="lineup"><strong id="read">Breakout watching</strong><span id="motion">Paper only</span></div>
     <div id="why">Waiting for two fresh readings</div>
@@ -59,6 +71,7 @@
 </div>
 <details id="notes" class="panel"><summary>How to read Edge</summary>
  <div class="explain">
+  <p><b>TradingView</b> opens on 15-minute BTC/USD candles. Changing the chart symbol or interval only affects this view. Use BTC target for the Edge estimate against the contract target, or UP odds for the sampled contract midpoint. These feeds can differ.</p>
   <p><b>UP and DOWN</b> show the current cost to enter one contract at the ask. The bid is the price available to sell. Quotes are sampled and can move before a fill.</p>
   <p><b>BTC estimate</b> is the median of at least three spot sources. Kalshi compares its official final-minute index average with its opening target. Even a fresh estimate can differ. Guide entries stop with 90 seconds left.</p>
   <p><b>Pullback · scalp.</b> A short dip and recovery must agree with the 20 and 50 exponential moving averages on completed 15-minute candles, short-term relative strength and the contract book. Up to three entries. Exit triggers at +8¢, −12¢ or 60 seconds.</p>

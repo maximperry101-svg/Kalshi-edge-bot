@@ -107,7 +107,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
+ const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'tv',tab:'tape',key:'',tight:null,filter:'all',selected:null,market:null,marketDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -514,7 +514,7 @@ if(typeof document!=='undefined') (()=>{
   put('spread',num(t.spread)?'Spread '+cents(t.spread):'Book unavailable');
   put('sources',Object.keys(t.feeds).length+' feeds · BTC proxy');
   put('contract',t.market+' · '+et(t.opened)+' to '+et(t.closes)+' ET');
-  chart(d);
+  if(state.chart!=='tv')chart(d);
  }
  let request=null,timer;
  function pause(reason){
@@ -551,7 +551,24 @@ if(typeof document!=='undefined') (()=>{
   state.lifetime=id==='lifetime';press('current',!state.lifetime);press('lifetime',state.lifetime);
   state.selected=null;state.filter='all';state.key='';$('content').scrollTop=0;render();
  };
- for(const name of ['spot','odds'])$(name).onclick=()=>{state.chart=name;unpin();state.key='';render()};
+ const modes=['tv','spot','odds'];
+ function switchChart(name){
+  state.chart=name;
+  for(const id of modes)press(id,id===name);
+  $('tvPanel').hidden=$('tvNote').hidden=name!=='tv';
+  $('edgeChart').hidden=name==='tv';
+  unpin();state.key='';render();
+ }
+ for(const name of modes)$(name).onclick=()=>switchChart(name);
+ // Mount the widget just once. Price polls and tab changes preserve its controls.
+ const fallback=setTimeout(()=>{
+  if(window.customElements?.get('tv-advanced-chart'))return;
+  put('tvWait','TradingView unavailable. Select BTC target or UP odds.');
+  if(state.chart==='tv')switchChart('spot');
+ },12000);
+ window.customElements?.whenDefined('tv-advanced-chart').then(()=>{
+  clearTimeout(fallback);$('tvWait').hidden=true;
+ });
  for(const tab of ['tape','compare','models'])$(tab).onclick=()=>{
   for(const id of ['tape','compare','models'])press(id,id===tab);
   state.tab=tab;$('content').scrollTop=0;state.key='';render();

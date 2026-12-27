@@ -205,3 +205,18 @@ details.timeline{padding:0;margin:12px 0 0;border-bottom:0}
  .tabs>button{font-size:.77rem}
  .filters button{padding:5px;font-size:.68rem}
 }
+
+.chart-picker{margin:14px 0 10px;display:grid;grid-template-columns:1.2fr 1fr 1fr}
+.chart-picker button{padding:6px 2px;min-height:38px}
+.chart-picker [aria-pressed=true]{color:var(--up)}
+#tvPanel{position:relative;height:clamp(360px,54dvh,560px);border-radius:10px;overflow:hidden;background:#10141e}
+tv-advanced-chart{display:block;width:100%;height:100%;min-width:0}
+#tvWait{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--sub);pointer-events:none}
+#tvNote{line-height:1.4;font-size:.74rem}
+#tvPanel:has(tv-advanced-chart:defined) #tvWait{display:none}
+@media(max-width:600px){
+ #tvPanel{margin-inline:-7px;height:clamp(320px,47dvh,475px)}
+ .chart-picker button{font-size:.77rem}
+}
+body.tight #tvPanel{height:clamp(240px,52dvh,340px)}
+body.tight .chart-picker{margin:5px 0}
