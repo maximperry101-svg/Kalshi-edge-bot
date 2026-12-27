@@ -52,3 +52,16 @@ file.
 Keep results separate, label small samples, and measure changes in simulation
 before considering any other use. No deployment should auto-promote a strategy
 or increase risk. There is no guarantee of profitability.
+
+## Chronological observation report
+
+The auditor now reports the last seven completed UTC calendar days, beginning
+with the first recorded day. Each day lists capture coverage against 96 scheduled
+15-minute windows and the count of official resolutions, including empty dates.
+Brier errors are shown only with at least 20 resolved observations in a day (still
+small samples). Current partial days are excluded. Dates never shift according
+to the results, and all models share the same observations. The first recorded
+day may be partial. Late official resolutions can update historical aggregates.
+This is a descriptive forward-observation report, not a frozen-model holdout,
+retrospective strategy discovery, or an automated promotion mechanism. Existing
+model weights may change over time. No new dependencies or trade changes.

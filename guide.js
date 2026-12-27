@@ -238,7 +238,7 @@ if(typeof document!=='undefined') (()=>{
   if(!Number.isInteger(a.captured)||!Number.isInteger(a.settled))return;
   row(box,'Captured markets',String(a.captured));row(box,'Officially resolved',String(a.settled));
   if(a.unresolved)row(box,'Still unresolved',String(a.unresolved));
-  if(!a.settled){sub(box,'Waiting for the first resolved market. No accuracy estimate yet.');return;}
+  if(!a.settled){sub(box,'Waiting for the first resolved market. No accuracy estimate yet.');dailyAudit(box,a);return;}
   const labels={main:'Main model',practice:'Practice blend',earlier:'Earlier model',midpoint:'Market midpoint (reference)'};
   const score=x=>num(x)&&x>=0&&x<=1?x.toFixed(3):'—';
   box.append(el('p','Average squared forecast error (Brier score). 0 = perfect; 1 = worst. Lower is better for these observations, not a measure of trading profit.','info-note'));
@@ -249,6 +249,28 @@ if(typeof document!=='undefined') (()=>{
   more.append(el('summary','What calibration means'));const body=el('div','','info-advanced-body');
   body.append(el('p','The table compares average model estimates with the frequency of actual UP outcomes. It is historical, not a signal for a future market. Each bracket can have very few observations.','info-note'));
   for(const k of Object.keys(labels)){const bins=a.models?.[k]?.bins;if(!Array.isArray(bins)||!bins.length)continue;const card=br(body);card.append(el('strong',labels[k]));for(const b of bins){if(!Number.isInteger(b.count)||b.count<1)continue;row(card,pc(b.average_forecast)+' forecast · '+b.count+' markets',pc(b.observed_up)+' finished UP','','detail');}}
+  more.append(body);box.append(more);
+  dailyAudit(box,a);
+ }
+ function dailyAudit(box,a){
+  if(!Array.isArray(a.chronological))return;
+  const more=el('details','','info-advanced');more.open=state.marketDetails.has('audit-days');
+  more.addEventListener('toggle',()=>{if(more.open)state.marketDetails.add('audit-days');else state.marketDetails.delete('audit-days')});
+  more.append(el('summary','Accuracy over time (completed days)'));
+  const body=el('div','','info-advanced-body');
+  body.append(el('p','Separate UTC days, including days with no readings. Captured / 96 shows coverage of scheduled windows, not uptime. Scores use the same officially resolved observations; at least '+String(a.daily_min_settled)+' are needed per day to show descriptive errors. Models may learn over time, so this is not a frozen-model test. No rule is selected or changed.','info-note'));
+  if(!a.chronological.length)sub(body,'Waiting for the first complete calendar day.');
+  const labels={main:'Main',practice:'Practice blend',earlier:'Earlier model',midpoint:'Market midpoint'};
+  for(const day of a.chronological){
+   if(!Number.isInteger(day.captured)||!Number.isInteger(day.settled)||day.expected!==96)continue;
+   const card=br(body);card.append(el('strong',day.date+' UTC'));
+   row(card,'Captured windows',day.captured+' / '+day.expected);
+   row(card,'Officially resolved',String(day.settled));
+   if(day.first_recorded_day)sub(card,'First recorded day may be partial.');
+   if(day.settled<a.daily_min_settled){sub(card,'Small sample · scores withheld');continue;}
+   for(const k of Object.keys(labels)){const x=day.brier?.[k];if(num(x)&&x>=0&&x<=1)row(card,labels[k],x.toFixed(3));}
+   row(card,'Always 50% (reference)','0.250');
+  }
   more.append(body);box.append(more);
  }
  function paper(d,ok){
