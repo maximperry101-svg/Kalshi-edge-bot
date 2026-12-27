@@ -221,8 +221,13 @@ class ActiveRound:
                            mark=sale[3]/10000 if sale else None,
                            pnl=row["pnl"]/10000 if row["pnl"] is not None else None,
                            reason=row["exit_reason"] or row["entry_reason"])
-            count=db.execute("SELECT count(*) FROM active_v19 WHERE lane=? AND market=?",(lane,market)).fetchone()[0]
+            count,closed,wins,losses,flat,net_now,open_now=db.execute("""SELECT count(*),count(pnl),
+                coalesce(sum(pnl>0),0),coalesce(sum(pnl<0),0),coalesce(sum(pnl=0),0),
+                coalesce(sum(pnl),0),coalesce(sum(exited IS NULL),0)
+                FROM active_v19 WHERE lane=? AND market=?""",(lane,market)).fetchone()
             lanes[lane]=dict(closed=n,wins=w,net=net/10000,avg_seconds=avg,markets=m,paired=paired,
                              hold=hold/10000,managed=managed/10000,exploration=exploration,
-                             state=self.states.get(lane,"Checking fresh prices"),trade=trade,round_entries=count)
+                             state=self.states.get(lane,"Checking fresh prices"),trade=trade,round_entries=count,
+                             window=dict(entries=count,closed=closed,wins=wins,losses=losses,
+                                         flat=flat,net=net_now/10000,open=open_now))
         return dict(lanes=lanes,market=market)

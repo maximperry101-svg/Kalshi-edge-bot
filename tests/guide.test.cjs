@@ -98,3 +98,17 @@ test('new rules use the style cutoff while preserving lifetime history',()=>{
  assert.deepEqual(Live.scores(d).scalps.recent,[{id:4}]);
  assert.equal(Live.scores(d,true).scalps.recent.length,3);
 });
+
+test('active study reports its own current activity, not strict scoreboard',()=>{
+ const d=packet();
+ d.scalps.lanes.trend={closed:99,open:{id:101}};
+ d.active_round={market:d.last_tick.market,lanes:{trend:{round_entries:2,window:{open:1}},reversal:{round_entries:1},consensus:{round_entries:0}}};
+ assert.equal(Live.activeProgress(d,true),3);
+ assert.equal(Live.activeProgress(d,false),null);
+ assert.equal(Live.activityText(d.active_round.lanes.trend,true),'Simulation open');
+ assert.equal(Live.activityText({state:'Waiting for fresh candles and tight spread'},true),'Waiting for usable data');
+ assert.equal(Live.activityText({state:'Watching for first setup'},true),'No qualifying setup yet');
+ assert.equal(Live.activityText({},false),'Data paused');
+ d.active_round.market='OLD';
+ assert.equal(Live.activeProgress(d,true),null);
+});
