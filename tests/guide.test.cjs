@@ -44,3 +44,19 @@ test('stale or missing book, thin and first tick are never a confirmed signal',(
  d.fresh=true;d.last_tick.yes_ask=null;d.last_tick.no_ask=null;
  assert.equal(Live.display(d,1061,true,'').title,'WAIT');
 });
+test('paper timeline excludes other markets, future readings, and unknown lanes',()=>{
+ const d=packet(),t=d.last_tick;
+ d.scalps.recent=[{id:1,lane:'trend',side:'UP',market:t.market,entered:1030},{id:2,lane:'reversal',side:'DOWN',market:t.market,entered:1050},
+ {id:3,lane:'trend',side:'UP',market:'KXBTC15M-OLD',entered:1040},{id:4,lane:'trend',side:'UP',market:t.market,entered:1061},{id:5,lane:'fake',side:'UP',market:t.market,entered:1021}];
+ assert.deepEqual(Live.currentTrades(d).map(q=>q.id),[1,2]);
+});
+test('all-time scores distinguish break-even, missing data, and realized versus open marks',()=>{
+ assert.deepEqual(Live.laneScore({closed:4,wins:1,losses:2,flat:1,pnl:-.2,open:{mark:1}}),{closed:4,wins:1,losses:2,flat:1,nonwins:3,rate:.25,pnl:-.2});
+ assert.equal(Live.laneScore({closed:0,wins:0,pnl:0}).rate,null);
+ assert.equal(Live.laneScore({closed:3,wins:1,pnl:.1}).losses,null);
+});
+test('cumulative curves require the exact ledger endpoint and valid increasing counts',()=>{
+ const lane={closed:3,wins:1,pnl:-.2};const p=[[0,0],[1,.2],[3,-.2]];
+ assert.deepEqual(Live.curve(lane,p),p);
+ for(const bad of [[[0,0],[3,1]],[[0,0],[2,.2],[2,-.1],[3,-.2]],[[0,0],[4,-.2]],[[1,0],[3,-.2]]])assert.deepEqual(Live.curve(lane,bad),[]);
+});

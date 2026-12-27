@@ -143,6 +143,7 @@ class GuideTests(TestCase):
                     self.assertFalse(stale["fresh"])
                     self.assertFalse(stale["last_tick"] or stale["history"] or stale["context"])
                     self.assertFalse(stale["guide"].get("votes"))
+                    self.assertEqual(stale["scalps"]["equity"],d["scalps"]["equity"])
                     self.assertIsNone(stale["scalps"]["lanes"]["trend"]["open"]["mark"])
                     self.assertTrue(all(r["mark"] is None for r in stale["scalps"]["recent"]))
                 self.assertIsNotNone(d["scalps"]["lanes"]["trend"]["open"]["mark"])
