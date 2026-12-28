@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 from unittest.mock import Mock,patch
-from active_round import ActiveRound, features, comparison, audit_market
+from active_round import ActiveRound, features, comparison, audit_market, stake_evidence
 
 def book(ask=5100):
     return {"yes":(ask,2),"no":(10100-ask,2)}
@@ -188,3 +188,31 @@ class ActiveTest(unittest.TestCase):
             self.assertEqual(latest["entry_fee"],q["entry_fee"])
             self.assertEqual(latest["exit_price"],q["exit_price"])
             self.assertEqual(latest["exit_fee"],q["exit_fee"])
+
+    def test_stake_evidence_requires_consistent_positive_net_returns(self):
+        self.assertEqual(stake_evidence([.5]*44)["stake"],1)
+        self.assertEqual(stake_evidence([.5]*30+[-.5]*15)["stake"],1)
+        self.assertEqual(stake_evidence([.2]*45)["stake"],2)
+        self.assertEqual(stake_evidence([.2]*90)["stake"],5)
+        self.assertEqual(stake_evidence([.5,-.55]*45)["stake"],1)
+
+    def test_sized_paper_rows_are_new_only_and_reconcile(self):
+        self.seed_paired("trend","setup",1000,1000,n=90)
+        prior=self.a.report(None,None)["lanes"]["trend"]
+        self.assertEqual(prior["sized"]["closed"],0)
+        with patch("traders.decide",return_value=(dict(trend="UP",reversal=None,consensus=None),None)):
+            for i in range(0,60,3):
+                self.history.append((i,100+i*.03,.51,.50))
+                self.a.step(dict(at=i,opened=0,closes=900,market="KXBTC15M-A",btc=100+i*.03,target=100),
+                            self.history,{"ready":True},None,book(),True)
+        r=self.a.report("KXBTC15M-A",book())
+        q=r["lanes"]["trend"]["trade"]
+        self.assertEqual(q["paper_stake"],5)
+        self.assertEqual(r["lanes"]["trend"]["sized"]["five"],1)
+        self.assertEqual(r["lanes"]["trend"]["sized"]["closed"],0)
+        feed=Mock();feed.final.return_value="yes"
+        self.a.settle(feed,901)
+        r=self.a.report(None,None)
+        q=next(x for x in r["recent"] if x["market"]=="KXBTC15M-A")
+        self.assertAlmostEqual(r["lanes"]["trend"]["sized"]["net"],5*q["pnl"]/(q["price"]+q["entry_fee"]))
+        self.assertEqual(r["lanes"]["trend"]["sized"]["spent"],5)

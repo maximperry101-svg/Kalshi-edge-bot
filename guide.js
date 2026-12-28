@@ -82,6 +82,15 @@ const Live = (() => {
   const fees=num(q.entry_fee)&&(!closed||num(q.exit_fee))?q.entry_fee+(closed?q.exit_fee:0):null;
   return {paid,received,fees,profit:closed&&num(q.pnl)?q.pnl:null};
  }
+ function sizedCashflows(q,closed){
+  if(![1,2,5].includes(q?.paper_stake))return null;
+  const cf=paperCashflows(q,closed);
+  if(!num(cf.paid)||cf.paid<=0)return null;
+  const scale=q.paper_stake/cf.paid;
+  const value=v=>num(v)?v*scale:null;
+  return {paid:q.paper_stake,received:value(cf.received),fees:value(cf.fees),
+          profit:value(cf.profit),roi:num(cf.profit)?cf.profit/cf.paid:null};
+ }
  function paperOutcome(pnl){
   return !num(pnl)?'OPEN':pnl>0?'WON':pnl<0?'LOST':'BREAK EVEN';
  }
@@ -147,7 +156,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,paperOutcome,paperSide,activeRecords,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,sizedCashflows,paperOutcome,paperSide,activeRecords,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -401,6 +410,19 @@ if(typeof document!=='undefined') (()=>{
  function paperAmounts(host,q,closed){
   const cf=Live.paperCashflows(q,closed),fmt=Live.paperDollars;
   const box=el('div','','study-money');
+  const sized=Live.sizedCashflows(q,closed);
+  if(sized){
+   sub(box,'Risk-sized paper estimate');
+   row(box,'Simulated amount invested',dollars(sized.paid),'','detail');
+   if(closed)row(box,q.reason==='Official settlement'?'Estimated settlement received':'Estimated sale received',dollars(sized.received),'','detail');
+   row(box,closed?'Modeled total fees':'Modeled buy fee',fmt(sized.fees),'','detail');
+   if(closed){
+    row(box,sized.profit>0?'Estimated net profit':sized.profit<0?'Estimated net loss':'Estimated net result',dollars(sized.profit),color(sized.profit),'study-net');
+    if(num(sized.roi))sub(box,'Return on amount invested: '+(sized.roi>0?'+':'')+(100*sized.roi).toFixed(1)+'%');
+   }else sub(box,'Open · final result pending');
+   if(q.size_reason)sub(box,q.size_reason);
+   sub(box,'Proportional simulation only · original one-contract record below.');
+  }
   row(box,'Bought for (incl. fee)',fmt(cf.paid),'','detail');
   if(closed)row(box,q.reason==='Official settlement'?'Settlement received':'Sold for (after fee)',fmt(cf.received),'','detail');
   row(box,closed?'Total fees':'Buy fee',fmt(cf.fees),'','detail');
@@ -418,6 +440,7 @@ if(typeof document!=='undefined') (()=>{
   if(!a?.lanes){sub(host,'Waiting for study records.');return;}
   if(state.activeTab==='performance'){activePerformance(host,d,a);return;}
   const progress=Live.activeProgress(d,ok),current=progress!==null;
+  sub(host,'New trades: $1, $2 or $5 simulated stake based on settled historical evidence. Fractional size estimates assume proportional fills and fees; not executable orders.');
   sub(host,current?progress+' recorded simulation'+(progress===1?'':'s')+' across all teams this window.':'Last reported completed results; current data unavailable.');
   for(const k of lanes){
    const l=a.lanes[k];if(!l)continue;
@@ -490,6 +513,12 @@ if(typeof document!=='undefined') (()=>{
    row(card,'Closed outcomes',l.wins+' wins · '+(l.losses??'—')+' losses · '+(l.flat??'—')+' even','','detail');
    sub(card,l.closed+' closed · '+l.markets+' distinct markets · '+l.exploration+' exploratory entries');
    if(l.paired)row(card,'Matched hold / early exit',dollars(l.hold)+' / '+dollars(l.managed),'','detail');
+   if(l.sized){
+    const z=l.sized;
+    row(card,'Risk-sized paper net (new entries)',z.closed?dollars(z.net):'Collecting results',color(z.net),'detail');
+    sub(card,z.closed+' closed · '+z.one+' × $1 · '+z.two+' × $2 · '+z.five+' × $5 entries');
+    if(z.spent>0)sub(card,'Cumulative paper stake: '+dollars(z.spent)+' · net return '+(100*z.net/z.spent).toFixed(1)+'%');
+   }
    if(l.adaptive){
     const v=l.adaptive;
     row(card,'V20 results (new rules only)',v.closed?dollars(v.net):'Collecting results',color(v.net),'detail');

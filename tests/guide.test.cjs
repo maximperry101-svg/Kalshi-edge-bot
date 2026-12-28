@@ -157,3 +157,15 @@ test('paper ticket cash flows reconcile exact modeled fees and preserve fraction
  assert.equal(Live.paperCashflows(q,false).profit,null);
  assert.equal(Live.paperCashflows({price:.65},false).paid,null);
 });
+
+test('sized cash flows scale both losses and profits, without rewriting old tickets',()=>{
+ const q={price:.65,entry_fee:.016,exit_price:.35,exit_fee:.016,pnl:-.332};
+ assert.equal(Live.sizedCashflows(q,true),null);
+ for(const stake of [1,2,5]){
+  const s=Live.sizedCashflows({...q,paper_stake:stake},true);
+  assert.equal(s.paid,stake);
+  assert.ok(s.profit<0);
+  assert.ok(Math.abs(s.received-s.paid-s.profit)<1e-9);
+  assert.equal(Live.sizedCashflows({...q,paper_stake:stake},false).profit,null);
+ }
+});
