@@ -71,6 +71,17 @@ const Live = (() => {
           closed:num(q.exited)&&q.exited>=q.entered&&q.exited<=t.at&&num(q.pnl),
           side:q.side==='UP'||q.side==='DOWN'?q.side:'',pnl:q.pnl};
  }
+ // Preserve fractional cents from the paper ledger instead of rounding a small
+ // win or loss to $0.00. Display amounts in dollars for clarity.
+ function paperDollars(value,signed=false){
+  return num(value)?(value<0?'−':signed&&value>0?'+':'')+'$'+Math.abs(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4}):'—';
+ }
+ function paperCashflows(q,closed){
+  const paid=num(q.price)&&num(q.entry_fee)?q.price+q.entry_fee:null;
+  const received=closed&&num(q.exit_price)&&num(q.exit_fee)?q.exit_price-q.exit_fee:null;
+  const fees=num(q.entry_fee)&&(!closed||num(q.exit_fee))?q.entry_fee+(closed?q.exit_fee:0):null;
+  return {paid,received,fees,profit:closed&&num(q.pnl)?q.pnl:null};
+ }
  function paperOutcome(pnl){
   return !num(pnl)?'OPEN':pnl>0?'WON':pnl<0?'LOST':'BREAK EVEN';
  }
@@ -136,7 +147,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperOutcome,paperSide,activeRecords,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,paperOutcome,paperSide,activeRecords,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -387,6 +398,18 @@ if(typeof document!=='undefined') (()=>{
    sub(box,'Hypothetical only. A second contract costs more and can increase losses. Excluded from scores.');
   }
  }
+ function paperAmounts(host,q,closed){
+  const cf=Live.paperCashflows(q,closed),fmt=Live.paperDollars;
+  const box=el('div','','study-money');
+  row(box,'Bought for (incl. fee)',fmt(cf.paid),'','detail');
+  if(closed)row(box,q.reason==='Official settlement'?'Settlement received':'Sold for (after fee)',fmt(cf.received),'','detail');
+  row(box,closed?'Total fees':'Buy fee',fmt(cf.fees),'','detail');
+  sub(box,'Contract prices: buy '+fmt(q.price)+(closed?' · '+(q.reason==='Official settlement'?'payout ':'sell ')+fmt(q.exit_price):''));
+
+  if(closed)row(box,cf.profit>0?'Net profit':cf.profit<0?'Net loss':'Net result',fmt(cf.profit,true),color(cf.profit),'study-net');
+  else sub(box,'Open · final profit/loss pending');
+  host.append(box);
+ }
  function activeRounds(d,ok){
   const host=$('activeRounds');if(!host)return;
   host.replaceChildren();
@@ -404,10 +427,10 @@ if(typeof document!=='undefined') (()=>{
    const q=Live.recordedTrade(l,current,d.last_tick);
    if(q){
     const recorded=q.closed?'Last completed paper entry':'Recorded paper entry';
-    row(r,recorded,Live.paperSide(q)+' · '+cents(q.price),dir(q.side),'detail');
+    row(r,recorded,Live.paperSide(q)+' · 1 contract',dir(q.side),'detail');
     sub(r,q.kind+' · '+et(q.entered,true)+' ET');
-    if(q.closed)row(r,Live.paperOutcome(q.pnl)+' · closed result',net(q.pnl),color(q.pnl),'detail');
-    else sub(r,'Open simulation · no realized result yet');
+    if(q.closed)sub(r,Live.paperOutcome(q.pnl));
+    paperAmounts(r,l.trade,q.closed);
    }else if(current)sub(r,'No paper entry recorded this window.');
    if(current){
     const w=l.window;
@@ -442,15 +465,14 @@ if(typeof document!=='undefined') (()=>{
    const card=el('div','','study-trade'),top=el('div','','lineup');
    top.append(el('strong',names[q.lane]),el('span',closed?Live.paperOutcome(q.pnl):ok?'OPEN':'LAST REPORTED OPEN',closed?'study-outcome '+color(q.pnl):'study-open'));
    card.append(top);
-   row(card,'Paper entry',Live.paperSide(q)+' · '+cents(q.price),dir(q.side),'detail');
+   row(card,'Paper position',Live.paperSide(q)+' · 1 contract',dir(q.side),'detail');
+   paperAmounts(card,q,closed);
    sub(card,new Date(q.entered*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})+' · '+et(q.entered,true)+' ET · '+(q.kind==='exploration'?'Exploratory':'Strict setup'));
    if(q.entry_reason)sub(card,'Entry: '+q.entry_reason);
    if(q.policy_version==='V20')sub(card,'Adaptive paper test · '+(q.exit_policy==='hold'?'hold to settlement':'managed exit')+(q.entry_policy==='audit'?' · practice control':''));
    if(closed){
-    row(card,Live.paperOutcome(q.pnl)+' · net after costs',net(q.pnl),color(q.pnl),'detail');
-    if(num(q.exit_price))row(card,'Paper exit',cents(q.exit_price),'','detail');
     sub(card,'Closed '+et(q.exited,true)+' ET'+(q.reason?' · '+q.reason:''));
-   }else sub(card,'Entry recorded; no realized result yet.');
+   }
    host.append(card);
   }
   if(visible.length<records.length){

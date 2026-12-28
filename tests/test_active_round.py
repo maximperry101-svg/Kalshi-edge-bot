@@ -170,3 +170,21 @@ class ActiveTest(unittest.TestCase):
         new=self.db.execute("SELECT id,pnl,hold,policy_version,exit_policy FROM active_v19").fetchone()
         self.assertEqual(tuple(old),tuple(new)[:3])
         self.assertEqual(tuple(new)[3:],("V19","managed"))
+
+    def test_report_includes_exact_cash_flows_for_recorded_trade(self):
+        for i in range(0,361,3):
+            report=self.tick(i,100+i*.03)
+        q=report["recent"][0]
+        self.assertEqual(q["quantity"],1)
+        self.assertGreater(q["entry_fee"],0)
+        self.assertIsNone(q["exit_fee"])
+        self.assertIsNone(q["exit_price"])
+        feed=Mock();feed.final.return_value="yes"
+        self.a.settle(feed,901)
+        report=self.a.report("KXBTC15M-A",None)
+        for q in report["recent"]:
+            self.assertAlmostEqual(q["exit_price"]-q["exit_fee"]-q["price"]-q["entry_fee"],q["pnl"])
+            latest=report["lanes"][q["lane"]]["trade"]
+            self.assertEqual(latest["entry_fee"],q["entry_fee"])
+            self.assertEqual(latest["exit_price"],q["exit_price"])
+            self.assertEqual(latest["exit_fee"],q["exit_fee"])

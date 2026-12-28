@@ -143,3 +143,17 @@ test('paper outcomes use realized net, including even and unresolved',()=>{
  assert.equal(Live.paperOutcome(0),'BREAK EVEN');
  assert.equal(Live.paperOutcome(null),'OPEN');
 });
+
+test('paper ticket cash flows reconcile exact modeled fees and preserve fractional cents',()=>{
+ const q={price:.65,entry_fee:.016,exit_price:.35,exit_fee:.016,pnl:-.332};
+ const c=Live.paperCashflows(q,true);
+ assert.equal(Live.paperDollars(c.paid),'$0.666');
+ assert.equal(Live.paperDollars(c.received),'$0.334');
+ assert.equal(Live.paperDollars(c.fees),'$0.032');
+ assert.equal(Live.paperDollars(c.profit),'−$0.332');
+ assert.ok(Math.abs(c.received-c.paid-c.profit)<1e-9);
+ assert.equal(Live.paperDollars(.0001),'$0.0001');
+ assert.equal(Live.paperCashflows(q,false).received,null);
+ assert.equal(Live.paperCashflows(q,false).profit,null);
+ assert.equal(Live.paperCashflows({price:.65},false).paid,null);
+});

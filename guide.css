@@ -247,3 +247,8 @@ body.tight .study-row{padding:5px 0}
 .study-outcome{font-size:.75rem;font-weight:800;letter-spacing:.04em;border:1px solid currentColor;padding:4px 8px;border-radius:6px;color:var(--sub)}
 .study-outcome.up{color:var(--up);background:#12352f}
 .study-outcome.down{color:var(--down);background:#391e26}
+
+.study-money{margin:9px 0;padding:8px 10px;background:#0b121a;border-radius:8px}
+.study-money .detail,.study-money .study-net{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:5px 0;font-variant-numeric:tabular-nums}
+.study-money .study-net{margin-top:9px;padding-top:9px;border-top:1px solid var(--line);font-size:1.04rem;font-weight:800}
+.study-money .study-net b{font-size:1.12rem}
