@@ -136,3 +136,10 @@ test('active tape filters recorded rows, not strict ledger; progress uses realiz
  const s=Live.activeScores(a);assert.equal(s.lanes.trend.pnl,-.1);
  assert.deepEqual(Live.curve(s.lanes.trend,s.equity.trend),a.equity.trend);
 });
+
+test('paper outcomes use realized net, including even and unresolved',()=>{
+ assert.equal(Live.paperOutcome(0.01),'WON');
+ assert.equal(Live.paperOutcome(-0.01),'LOST');
+ assert.equal(Live.paperOutcome(0),'BREAK EVEN');
+ assert.equal(Live.paperOutcome(null),'OPEN');
+});

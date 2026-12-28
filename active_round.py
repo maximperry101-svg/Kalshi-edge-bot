@@ -1,5 +1,6 @@
 """Independent active paper rounds. V17 and V18 remain unchanged."""
 import math
+import hashlib
 import statistics
 
 import traders
@@ -7,8 +8,37 @@ from execution_adapter import EXECUTOR
 from scalps import LANES, _valid, _sale
 
 MAX = {"trend":3, "reversal":3, "consensus":2}
-# All three get an exploratory first entry when a verified setup is absent.
+# Exploratory first entries remain a separate research sample.
 FALLBACK = {"trend":180, "reversal":240, "consensus":330}
+VERSION = "V20"
+# Use chronological, distinct market groups rather than treating multiple correlated
+# tickets in the same 15-minute window as independent observations.
+MIN_MARKETS = 45
+MARGIN = 200  # two cents, in 1/10000 dollar units
+
+
+def comparison(rows):
+    """Per-market averages of paired net results (only official settlements).
+    The latest third is a temporal check, not a guarantee of future performance.
+    """
+    rows = list(rows)
+    n = len(rows)
+    split = n*2//3
+    def means(group):
+        return [round(statistics.mean(r[i] for r in group)/10000, 5) for i in (0,1)] if group else [None,None]
+    train,check=means(rows[:split]),means(rows[split:])
+    enough=n>=MIN_MARKETS and split>=30 and n-split>=15
+    prefer_hold=enough and all(h>0 and h-m>=MARGIN/10000 for m,h in (train,check))
+    negative=enough and all(m<=-MARGIN/10000 and h<=-MARGIN/10000 for m,h in (train,check))
+    return dict(markets=n,train_markets=split,check_markets=n-split,
+                train_managed=train[0],train_hold=train[1],
+                check_managed=check[0],check_hold=check[1],
+                prefer_hold=prefer_hold,suppress_exploration=negative)
+
+
+def audit_market(market,lane,purpose):
+    # Stable across restarts, independent between the entry and exit experiments.
+    return int.from_bytes(hashlib.sha256(f"{market}|{lane}|{purpose}".encode()).digest()[:4],"big")%5==0
 
 
 def direction(value, threshold=.01):
@@ -51,6 +81,8 @@ class ActiveRound:
         self.pending={}
         self.states={}
         self.equity_cache={}
+        self.learning={}
+        self.learning_market=None
         self.key=None
         self.last=None
         with db:
@@ -65,7 +97,12 @@ class ActiveRound:
                 ON active_v19(lane,market) WHERE exited IS NULL""")
             db.execute("CREATE INDEX IF NOT EXISTS active_v19_market ON active_v19(market,lane)")
             db.execute("CREATE INDEX IF NOT EXISTS active_v19_hold ON active_v19(hold,closes)")
-        print("V19 active rounds initialized",flush=True)
+            columns={r[1] for r in db.execute("PRAGMA table_info(active_v19)")}
+            for name,default in (("policy_version","V19"),("exit_policy","managed"),("entry_policy","legacy")):
+                if name not in columns:
+                    db.execute(f"ALTER TABLE active_v19 ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+            db.execute("CREATE INDEX IF NOT EXISTS active_v19_policy ON active_v19(lane,exit_policy,closes)")
+        print("V20 adaptive paper rounds initialized",flush=True)
 
     def reset(self):
         self.pending.clear()
@@ -73,11 +110,32 @@ class ActiveRound:
         self.key=None
         self.last=None
 
+    def learn(self,market,opened):
+        if self.learning_market==market:
+            return
+        # Only paired, historically managed entries may train the exit comparison.
+        # Hold-only trades have no observed managed counterfactual, so exclude them.
+        for lane in LANES:
+            groups={}
+            for label,condition in (("exit",""),("exploration"," AND kind='exploration'")):
+                rows=self.db.execute("""SELECT avg(pnl),avg(hold) FROM active_v19
+                    WHERE lane=? AND closes<=? AND hold IS NOT NULL AND pnl IS NOT NULL
+                    AND exit_policy='managed' """+condition+"""
+                    GROUP BY market ORDER BY max(closes) DESC,market DESC LIMIT 120""",(lane,opened)).fetchall()
+                groups[label]=comparison(reversed(rows))
+            groups["exit_policy"]="hold" if groups["exit"]["prefer_hold"] and not audit_market(market,lane,"exit") else "managed"
+            groups["exploration_allowed"]=not groups["exploration"]["suppress_exploration"] or audit_market(market,lane,"entry")
+            self.learning[lane]=groups
+        self.learning_market=market
+        print("V20 learning",market,{k:(v["exit_policy"],v["exploration_allowed"],v["exit"]["markets"]) for k,v in self.learning.items()},flush=True)
+
     def manage(self,row,tick,book,f,vote):
         db=self.db
         at=tick["at"]
         if at<=row["entered"]:
             return "Holding"
+        if row["exit_policy"]=="hold":
+            return "Holding to official settlement · learned paper comparison"
         sale=_sale(row,book)
         if not sale:
             return "Waiting for sell liquidity"
@@ -135,6 +193,7 @@ class ActiveRound:
         if self.key!=market or self.last is None or not 0<at-self.last<=7:
             self.reset()
         self.key,self.last=market,at
+        self.learn(market,tick["opened"])
         f=features(history,tick,bars)
         votes,_=traders.decide(history,tick,read,bars,independent=True)
         db=self.db
@@ -166,6 +225,9 @@ class ActiveRound:
                     kind="exploration"
                     reason={"trend":"Local trend bias","reversal":"Recent range mean-reversion bias",
                             "consensus":"Opening range directional bias"}[lane]
+                if kind=="exploration" and not self.learning[lane]["exploration_allowed"]:
+                    self.states[lane]="Exploration skipped · historically negative net results"
+                    continue
                 if not side:
                     self.states[lane]="Evaluating new setup" if n else "Watching for first setup"
                     continue
@@ -178,12 +240,14 @@ class ActiveRound:
                     self.states[lane]="Confirming "+kind
                     continue
                 price,fee=EXECUTOR.fill(ask)
+                exit_policy=self.learning[lane]["exit_policy"]
+                entry_policy=("audit" if kind=="exploration" and self.learning[lane]["exploration"]["suppress_exploration"] else "standard")
                 anchor=f["mid"] if lane=="consensus" else tick["btc"]
                 db.execute("""INSERT INTO active_v19(lane,market,closes,side,entered,ask,price,
-                    entry_fee,kind,entry_reason,anchor,peak) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (lane,market,tick["closes"],side,at,ask,price,fee,kind,reason,anchor,0))
-                print("V19 paper entry",lane,market,side,kind,price/10000,flush=True)
-                self.states[lane]="Holding · "+reason
+                    entry_fee,kind,entry_reason,anchor,peak,policy_version,exit_policy,entry_policy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (lane,market,tick["closes"],side,at,ask,price,fee,kind,reason,anchor,0,VERSION,exit_policy,entry_policy))
+                print("V20 paper entry",lane,market,side,kind,price/10000,exit_policy,entry_policy,flush=True)
+                self.states[lane]="Holding to official settlement · "+reason if exit_policy=="hold" else "Holding · "+reason
 
     def settle(self,feed,now):
         db=self.db
@@ -242,25 +306,32 @@ class ActiveRound:
                            entered=row["entered"],exited=row["exited"],
                            mark=sale[3]/10000 if sale else None,
                            pnl=row["pnl"]/10000 if row["pnl"] is not None else None,
-                           reason=row["exit_reason"] or row["entry_reason"])
+                           reason=row["exit_reason"] or row["entry_reason"],exit_policy=row["exit_policy"],policy_version=row["policy_version"])
             count,closed,wins,losses,flat,net_now,open_now=db.execute("""SELECT count(*),count(pnl),
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl<0),0),coalesce(sum(pnl=0),0),
                 coalesce(sum(pnl),0),coalesce(sum(exited IS NULL),0)
                 FROM active_v19 WHERE lane=? AND market=?""",(lane,market)).fetchone()
+            new_closed,new_wins,new_net,new_hold,new_managed=db.execute("""SELECT count(pnl),
+                coalesce(sum(pnl>0),0),coalesce(sum(pnl),0),coalesce(sum(exit_policy='hold'),0),
+                coalesce(sum(exit_policy='managed'),0) FROM active_v19 WHERE lane=? AND policy_version=?""",
+                (lane,VERSION)).fetchone()
             equity[lane]=self.equity_curve(lane,n,net)
             lanes[lane]=dict(closed=n,wins=w,losses=losses_all,flat=flat_all,total=total,open=total-n,net=net/10000,avg_seconds=avg,markets=m,paired=paired,
                              hold=hold/10000,managed=managed/10000,exploration=exploration,
                              state=self.states.get(lane,"Checking fresh prices"),trade=trade,round_entries=count,
+                             learning=self.learning.get(lane),
+                             adaptive=dict(closed=new_closed,wins=new_wins,net=new_net/10000,hold=new_hold,managed=new_managed),
                              window=dict(entries=count,closed=closed,wins=wins,losses=losses,
                                          flat=flat,net=net_now/10000,open=open_now))
         # Bounded view of the recorded ledger. No model votes or recommendations.
         recent=[]
-        for r in db.execute("""SELECT id,lane,market,entered,price,kind,exited,exit_price,pnl,side,exit_reason
+        for r in db.execute("""SELECT id,lane,market,entered,price,kind,exited,exit_price,pnl,side,exit_reason,entry_reason,policy_version,exit_policy,entry_policy
                 FROM active_v19 ORDER BY id DESC LIMIT 90"""):
             closed=r["pnl"] is not None and r["exited"] is not None
             recent.append(dict(id=r["id"],lane=r["lane"],market=r["market"],entered=r["entered"],
                                price=r["price"]/10000,kind=r["kind"],exited=r["exited"],
                                exit_price=r["exit_price"]/10000 if closed else None,
                                pnl=r["pnl"]/10000 if closed else None,
-                               side=r["side"],reason=r["exit_reason"] if closed else None))
+                               side=r["side"],reason=r["exit_reason"] if closed else None,entry_reason=r["entry_reason"],
+                               policy_version=r["policy_version"],exit_policy=r["exit_policy"],entry_policy=r["entry_policy"]))
         return dict(lanes=lanes,market=market,recent=recent,equity=equity)

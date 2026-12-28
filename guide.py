@@ -30,7 +30,7 @@ import traders
 import candle_context
 from live_feed import LiveFeed, Waiting
 
-BUILD = "19.0"
+BUILD = "20.0"
 HERE = Path(__file__).parent
 PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
           "guide":{"reason":"Starting Edge"}, "history":[]}
@@ -252,7 +252,7 @@ class Engine:
             data["comparison"][key]["max_drawdown"] = drawdown(self.db,lane)
         # Old results and their training set stay distinct from new entries.
         data.update(shadow=self.shadow.snapshot if self.shadow else None,entry_ready=self.entry_ready,
-                    bot="Kalshi Edge Bot V19",build=BUILD,guide=read,earlier=self.earlier,
+                    bot="Kalshi Edge Bot V20",build=BUILD,guide=read,earlier=self.earlier,
                     forward=self.lab.report() if self.lab else None,
                     prior_n=self.previous_model[2],paired=self.paired,
                     dip=dict(self.archive["dip"],bets=self.earlier["dip"]),

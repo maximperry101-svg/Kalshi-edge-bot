@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 from unittest.mock import Mock,patch
-from active_round import ActiveRound, features
+from active_round import ActiveRound, features, comparison, audit_market
 
 def book(ask=5100):
     return {"yes":(ask,2),"no":(10100-ask,2)}
@@ -98,3 +98,75 @@ class ActiveTest(unittest.TestCase):
         self.assertLessEqual(len(r["equity"]["trend"]),162)
         self.assertEqual(r["equity"]["trend"][-1],[201,2.01])
         self.assertEqual(r["equity"]["reversal"],[[0,0.0]])
+
+    def seed_paired(self,lane,kind,managed,held,n=60,mode="managed"):
+        for i in range(n):
+            # All fixture rounds predate the current test market.
+            start=(i-n-1)*900
+            self.db.execute("""INSERT INTO active_v19(lane,market,closes,side,entered,price,
+                entry_fee,kind,exited,exit_price,exit_fee,pnl,hold,exit_policy)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (lane,f"OLD-{lane}-{i}",start+900,"UP",start+100,5000,0,kind,
+                 start+200,5000+managed,0,managed,held,mode))
+        self.db.commit()
+
+    def test_policy_requires_distinct_temporal_validation(self):
+        self.assertFalse(comparison([(-500,500)]*44)["prefer_hold"])
+        self.assertFalse(comparison([(-500,500)]*30+[(-500,-1000)]*15)["prefer_hold"])
+        self.assertTrue(comparison([(-500,500)]*45)["prefer_hold"])
+        self.assertTrue(comparison([(-500,-600)]*45)["suppress_exploration"])
+
+    def test_learns_only_from_managed_settled_prior_rounds(self):
+        self.seed_paired("trend","setup",-500,500)
+        self.seed_paired("reversal","exploration",-600,-700)
+        self.seed_paired("consensus","setup",-100,1000,mode="hold")
+        with patch("active_round.audit_market",return_value=False):
+            self.a.learn("KXBTC15M-A",0)
+        self.assertEqual(self.a.learning["trend"]["exit_policy"],"hold")
+        self.assertFalse(self.a.learning["reversal"]["exploration_allowed"])
+        self.assertEqual(self.a.learning["consensus"]["exit"]["markets"],0)
+        self.assertEqual(self.a.learning["consensus"]["exit_policy"],"managed")
+        # Hold policy and control selection remain fixed throughout a round.
+        with patch("active_round.audit_market",return_value=True):
+            self.a.learn("KXBTC15M-A",0)
+            self.assertEqual(self.a.learning["trend"]["exit_policy"],"hold")
+            self.a.learn("KXBTC15M-B",900)
+        self.assertEqual(self.a.learning["trend"]["exit_policy"],"managed")
+        self.assertTrue(self.a.learning["reversal"]["exploration_allowed"])
+
+    def test_hold_keeps_contract_open_and_reports_new_version(self):
+        self.seed_paired("trend","setup",-500,500)
+        self.seed_paired("reversal","exploration",-600,-700)
+        with patch("active_round.audit_market",return_value=False):
+            for i in range(0,202,3):
+                self.tick(i,100+i*.03)
+            for i in (204,207,210):
+                report=self.tick(i,80,1100)
+        q=self.db.execute("SELECT * FROM active_v19 WHERE market='KXBTC15M-A' AND lane='trend'").fetchone()
+        self.assertEqual(q["policy_version"],"V20")
+        self.assertEqual(q["exit_policy"],"hold")
+        self.assertIsNone(q["exited"])
+        self.assertEqual(report["lanes"]["trend"]["adaptive"]["hold"],1)
+        feed=Mock();feed.final.return_value="no"
+        self.a.settle(feed,901)
+        report=self.a.report(None,None)
+        self.assertEqual(report["lanes"]["trend"]["adaptive"]["closed"],1)
+        self.assertEqual(report["recent"][0]["reason"],"Official settlement")
+
+    def test_negative_exploration_skips_without_erasing_history(self):
+        self.seed_paired("reversal","exploration",-600,-700)
+        with patch("active_round.audit_market",return_value=False):
+            for i in range(0,361,3):
+                report=self.tick(i,100+i*.03)
+        lane=report["lanes"]["reversal"]
+        self.assertEqual(lane["round_entries"],0)
+        self.assertEqual(lane["closed"],60)
+        self.assertIn("Exploration skipped",lane["state"])
+
+    def test_migration_preserves_prior_rows_and_default_managed_policy(self):
+        self.seed_paired("trend","setup",-500,500,n=1)
+        old=self.db.execute("SELECT id,pnl,hold FROM active_v19").fetchone()
+        a=ActiveRound(self.db)
+        new=self.db.execute("SELECT id,pnl,hold,policy_version,exit_policy FROM active_v19").fetchone()
+        self.assertEqual(tuple(old),tuple(new)[:3])
+        self.assertEqual(tuple(new)[3:],("V19","managed"))
