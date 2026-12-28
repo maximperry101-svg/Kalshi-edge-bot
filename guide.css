@@ -255,3 +255,16 @@ body.tight .study-row{padding:5px 0}
 
 .study-history{margin-top:20px;padding-top:15px;border-top:2px solid var(--line)}
 .study-row>.study-trade{margin:7px 0 9px}
+
+/* Compact paper receipts: essentials above optional technical diagnostics. */
+.compact-trade,.performance-tile{padding:8px 9px;margin:5px 0}
+.trade-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:7px 0 4px}
+.trade-metric{min-width:0;background:#101922;border-radius:6px;padding:5px 6px}
+.trade-metric small{display:block;font-size:.69rem;line-height:1.2;white-space:nowrap}
+.trade-metric b{display:block;font-size:1rem;font-variant-numeric:tabular-nums;margin-top:3px;overflow-wrap:anywhere}
+.compact-trade>.sub,.performance-tile>.sub{margin:4px 0;font-size:.75rem;line-height:1.3}
+.study-details{margin-top:4px}
+.study-details>summary{font-size:.75rem;color:var(--sub);cursor:pointer;padding:4px 0}
+.study-details[open]{border-top:1px solid var(--line);padding-top:5px}
+.performance-tile>.detail{margin:5px 0}
+.study-row{padding:6px 0}

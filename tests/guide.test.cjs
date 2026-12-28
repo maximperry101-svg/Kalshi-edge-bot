@@ -188,3 +188,16 @@ test('active round retains every entry including closed trades until verified ro
  assert.equal(Live.roundMarket({market:null,recent:a.recent},'A',901),'A');
  assert.equal(Live.roundMarket({market:null,recent:a.recent},null,1000),'B');
 });
+
+test('compact receipt uses sized paper results without confusing them with the one-contract ledger',()=>{
+ const q={price:.65,entry_fee:.016,exit_price:.35,exit_fee:.016,pnl:-.332};
+ const old=Live.compactTrade(q,true);
+ assert.equal(old.estimated,false);
+ assert.equal(Live.compactMoney(old.amounts.profit,true),'−$0.33');
+ const sized=Live.compactTrade({...q,paper_stake:2},true);
+ assert.equal(sized.estimated,true);
+ assert.equal(Live.compactMoney(sized.amounts.paid),'$2.00');
+ assert.ok(Math.abs(sized.amounts.profit+0.996996996996997)<1e-9);
+ assert.equal(Live.compactMoney(null),'—');
+ assert.equal(Live.compactMoney(.0001,true),'+$0.0001');
+});
