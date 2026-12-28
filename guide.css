@@ -252,3 +252,6 @@ body.tight .study-row{padding:5px 0}
 .study-money .detail,.study-money .study-net{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:5px 0;font-variant-numeric:tabular-nums}
 .study-money .study-net{margin-top:9px;padding-top:9px;border-top:1px solid var(--line);font-size:1.04rem;font-weight:800}
 .study-money .study-net b{font-size:1.12rem}
+
+.study-history{margin-top:20px;padding-top:15px;border-top:2px solid var(--line)}
+.study-row>.study-trade{margin:7px 0 9px}

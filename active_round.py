@@ -390,10 +390,10 @@ class ActiveRound:
                                          flat=flat,net=net_now/10000,open=open_now))
         # Bounded view of the recorded ledger. No model votes or recommendations.
         recent=[]
-        for r in db.execute("""SELECT id,lane,market,entered,price,entry_fee,kind,exited,exit_price,exit_fee,pnl,side,exit_reason,entry_reason,policy_version,exit_policy,entry_policy,paper_stake,size_reason
+        for r in db.execute("""SELECT id,lane,market,closes,entered,price,entry_fee,kind,exited,exit_price,exit_fee,pnl,side,exit_reason,entry_reason,policy_version,exit_policy,entry_policy,paper_stake,size_reason
                 FROM active_v19 ORDER BY id DESC LIMIT 90"""):
             closed=r["pnl"] is not None and r["exited"] is not None
-            recent.append(dict(id=r["id"],lane=r["lane"],market=r["market"],entered=r["entered"],
+            recent.append(dict(id=r["id"],lane=r["lane"],market=r["market"],closes=r["closes"],entered=r["entered"],
                                price=r["price"]/10000,kind=r["kind"],exited=r["exited"],
                                quantity=1,entry_fee=r["entry_fee"]/10000,paper_stake=r["paper_stake"],size_reason=r["size_reason"],
                                exit_fee=r["exit_fee"]/10000 if closed and r["exit_fee"] is not None else None,

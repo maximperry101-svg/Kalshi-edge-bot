@@ -169,3 +169,22 @@ test('sized cash flows scale both losses and profits, without rewriting old tick
   assert.equal(Live.sizedCashflows({...q,paper_stake:stake},false).profit,null);
  }
 });
+
+test('active round retains every entry including closed trades until verified rollover',()=>{
+ const q=(id,market,entered,exited,pnl)=>({id,lane:'trend',market,entered,exited,pnl,price:.5,closes:market==='A'?900:1800});
+ const a={market:'A',recent:[q(1,'A',10,20,.1),q(2,'A',30,40,-.1),q(3,'A',50,null,null),q(4,'B',950,null,null)]};
+ let p=Live.partitionPaper(a,'A');
+ assert.deepEqual(p.current.map(x=>x.id),[3,2,1]);
+ assert.deepEqual(p.history,[]);
+ assert.deepEqual(p.pending.map(x=>x.id),[4]);
+ p=Live.partitionPaper(a,'B');
+ assert.deepEqual(p.current.map(x=>x.id),[4]);
+ assert.deepEqual(p.history.map(x=>x.id),[2,1]);
+ assert.deepEqual(p.pending.map(x=>x.id),[3]);
+ a.recent[2].exited=905;a.recent[2].pnl=.2;
+ p=Live.partitionPaper(a,'B');
+ assert.deepEqual(p.history.map(x=>x.id),[3,2,1]);
+ assert.deepEqual(p.pending,[]);
+ assert.equal(Live.roundMarket({market:null,recent:a.recent},'A',901),'A');
+ assert.equal(Live.roundMarket({market:null,recent:a.recent},null,1000),'B');
+});
