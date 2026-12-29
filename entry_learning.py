@@ -84,10 +84,59 @@ def historical(db, lane, opened):
 
 
 def stats(db,lane):
-    return dict(zip(("observed","settled","net","qualified"), db.execute("""
-        SELECT count(*), count(pnl), coalesce(sum(pnl),0),
-               coalesce(sum(decision='qualified'),0)
-        FROM active_v21_observations WHERE lane=?""",(lane,)).fetchone()))
+    """All observations plus non-overlapping practice and qualified subsets."""
+    def totals(condition=""):
+        values=db.execute("""SELECT count(*),count(pnl),coalesce(sum(pnl),0),
+            coalesce(sum(pnl>0),0),coalesce(sum(pnl<0),0),coalesce(sum(pnl=0),0),
+            coalesce(sum(decision='qualified'),0)
+            FROM active_v21_observations WHERE lane=? """+condition,(lane,)).fetchone()
+        row=dict(zip(("observed","settled","net","wins","losses","flat","qualified"),values))
+        row["net"]/=10000
+        row["pending"]=row["observed"]-row["settled"]
+        return row
+    result=totals()
+    result["practice"]=totals("AND decision!='qualified'")
+    result["strict"]=totals("AND kind='setup'")
+    result["exploration"]=totals("AND kind='exploration'")
+    return result
+
+
+def curve(db,lane,closed):
+    """Net settlement curve of nonqualified observations, never double counts scored entries."""
+    stride=max(1,math.ceil(closed/160))
+    points=[[0,0.0]]
+    if closed:
+        points.extend([n,pnl/10000] for n,pnl in db.execute("""WITH ledger AS (
+            SELECT row_number() OVER (ORDER BY resolved,entered,rowid) n,
+              sum(pnl) OVER (ORDER BY resolved,entered,rowid ROWS UNBOUNDED PRECEDING) total
+            FROM active_v21_observations WHERE lane=? AND decision!='qualified' AND pnl IS NOT NULL)
+            SELECT n,total FROM ledger WHERE n%?=0 OR n=? ORDER BY n""",(lane,stride,closed)))
+    return points
+
+
+def receipts(db,market):
+    """Bounded observation receipts; qualified positions are already in the trade ledger.
+    Always include every current-round practice record and a recent historical tail.
+    """
+    rows=db.execute("""SELECT * FROM active_v21_observations
+        WHERE decision!='qualified' AND (market=? OR rowid IN (
+          SELECT rowid FROM active_v21_observations WHERE decision!='qualified'
+          ORDER BY entered DESC,rowid DESC LIMIT 90))
+        ORDER BY entered DESC,rowid DESC""",(market,)).fetchall()
+    result=[]
+    for r in rows:
+        closed=r["resolved"] is not None and r["pnl"] is not None
+        payout=(r["price"]+r["entry_fee"]+r["pnl"]) if closed else None
+        result.append(dict(id="research:"+r["lane"]+":"+r["market"]+":"+r["kind"],
+            lane=r["lane"],market=r["market"],kind=r["kind"],closes=r["closes"],
+            entered=r["entered"],side=r["side"],price=r["price"]/10000,
+            entry_fee=r["entry_fee"]/10000,quantity=1,research=True,
+            decision=r["decision"],evidence_markets=r["evidence_markets"],
+            exited=r["resolved"] if closed else None,
+            exit_price=payout/10000 if closed else None,exit_fee=0 if closed else None,
+            pnl=r["pnl"]/10000 if closed else None,reason="Official settlement" if closed else None))
+    return result
+
 
 def replay(db,lane,opened):
     """Retrospective walk-forward screen of recorded legacy strict entries.

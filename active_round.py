@@ -390,6 +390,7 @@ class ActiveRound:
         lanes={}
         equity={}
         version_equity={}
+        research_equity={}
         for lane in LANES:
             n,w,net,avg,m,paired,hold,managed,exploration,total,losses_all,flat_all=db.execute("""SELECT count(pnl),
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl),0),avg(min(exited,closes)-entered),count(DISTINCT market),
@@ -413,9 +414,9 @@ class ActiveRound:
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl<0),0),coalesce(sum(pnl=0),0),
                 coalesce(sum(pnl),0),coalesce(sum(exited IS NULL),0)
                 FROM active_v19 WHERE lane=? AND market=?""",(lane,market)).fetchone()
-            new_closed,new_wins,new_net,new_hold,new_managed=db.execute("""SELECT count(pnl),
+            new_closed,new_wins,new_net,new_hold,new_managed,new_losses,new_flat=db.execute("""SELECT count(pnl),
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl),0),coalesce(sum(exit_policy='hold'),0),
-                coalesce(sum(exit_policy='managed'),0) FROM active_v19 WHERE lane=? AND policy_version=?""",
+                coalesce(sum(exit_policy='managed'),0),coalesce(sum(pnl<0),0),coalesce(sum(pnl=0),0) FROM active_v19 WHERE lane=? AND policy_version=?""",
                 (lane,self.version)).fetchone()
             sized_closed,sized_net,sized_spent,sized_one,sized_two,sized_five=db.execute("""SELECT
                 count(pnl),coalesce(sum(CASE WHEN pnl IS NOT NULL THEN paper_stake*1.0*pnl/(price+entry_fee) END),0),
@@ -423,7 +424,7 @@ class ActiveRound:
                 coalesce(sum(paper_stake=1),0),coalesce(sum(paper_stake=2),0),coalesce(sum(paper_stake=5),0)
                 FROM active_v19 WHERE lane=? AND paper_stake IS NOT NULL AND price+entry_fee>0""",(lane,)).fetchone()
             research=entry_learning.stats(db,lane)
-            research["net"]/=10000
+            research_equity[lane]=entry_learning.curve(db,lane,research["practice"]["settled"])
             observation=db.execute("""SELECT decision,side,kind,evidence_markets FROM active_v21_observations
                 WHERE lane=? AND market=? ORDER BY entered DESC LIMIT 1""",(lane,market)).fetchone()
             research["current"]=dict(observation) if observation else None
@@ -436,7 +437,7 @@ class ActiveRound:
                              sized=dict(closed=sized_closed,net=sized_net,spent=sized_spent,
                                         one=sized_one,two=sized_two,five=sized_five),
                              research=research,replay=self.replay.get(lane),
-                             adaptive=dict(version=self.version,closed=new_closed,wins=new_wins,net=new_net/10000,hold=new_hold,managed=new_managed),
+                             adaptive=dict(version=self.version,closed=new_closed,wins=new_wins,losses=new_losses,flat=new_flat,net=new_net/10000,hold=new_hold,managed=new_managed),
                              window=dict(entries=count,closed=closed,wins=wins,losses=losses,
                                          flat=flat,net=net_now/10000,open=open_now))
         # Bounded view of the recorded ledger. No model votes or recommendations.
@@ -452,4 +453,4 @@ class ActiveRound:
                                pnl=r["pnl"]/10000 if closed else None,
                                side=r["side"],reason=r["exit_reason"] if closed else None,entry_reason=r["entry_reason"],
                                policy_version=r["policy_version"],exit_policy=r["exit_policy"],entry_policy=r["entry_policy"]))
-        return dict(lanes=lanes,market=market,recent=recent,equity=equity,version_equity=version_equity)
+        return dict(lanes=lanes,market=market,recent=recent,research_recent=entry_learning.receipts(db,market),research_equity=research_equity,equity=equity,version_equity=version_equity)

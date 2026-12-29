@@ -111,6 +111,17 @@ const Live = (() => {
   return a.recent.filter(q=>q&&lanes.includes(q.lane)&&(filter==='all'||filter===q.lane)&&Number.isInteger(q.id)&&num(q.entered)&&num(q.price))
    .sort((x,y)=>y.id-x.id);
  }
+ function researchRecords(a){
+  if(!Array.isArray(a?.research_recent))return [];
+  return a.research_recent.filter(q=>q?.research===true&&typeof q.id==='string'&&lanes.includes(q.lane)&&num(q.entered)&&num(q.price))
+    .sort((x,y)=>y.entered-x.entered||x.id.localeCompare(y.id));
+ }
+ function partitionResearch(a,market){
+  const rows=researchRecords(a);
+  return {current:market?rows.filter(q=>q.market===market):[],
+   pending:rows.filter(q=>q.market!==market&&!closedPaper(q)),
+   history:rows.filter(q=>q.market!==market&&closedPaper(q))};
+ }
  function closedPaper(q){
   return num(q?.exited)&&q.exited>=q.entered&&num(q.pnl);
  }
@@ -119,7 +130,7 @@ const Live = (() => {
   if(a?.market)return a.market;
   // On a fresh page during a feed pause, use a known contract's actual
   // closing timestamp, never the newest trade from some earlier round.
-  return activeRecords(a).find(q=>num(q.closes)&&q.closes-900<=now&&now<q.closes)?.market||null;
+  return [...activeRecords(a),...researchRecords(a)].find(q=>num(q.closes)&&q.closes-900<=now&&now<q.closes)?.market||null;
  }
  function partitionPaper(a,market){
   const rows=activeRecords(a);
@@ -184,7 +195,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -195,7 +206,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'all',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set()};
+ const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'all',historyType:'research',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -470,8 +481,8 @@ if(typeof document!=='undefined') (()=>{
  function studyTradeCard(q,ok,prior=false,showLane=true){
   const closed=Live.closedPaper(q),summary=Live.compactTrade(q,closed),c=summary.amounts,fmt=Live.compactMoney;
   const card=el('div','','study-trade compact-trade'),top=el('div','','lineup');
-  const name=showLane?names[q.lane]+' · '+Live.paperSide(q):Live.paperSide(q);
-  top.append(el('strong',name),el('span',closed?Live.paperOutcome(q.pnl):prior?'PENDING':ok?'OPEN':'LAST OPEN',closed?'study-outcome '+color(q.pnl):'study-open'));
+  const name=(showLane?names[q.lane]+' · ':'')+Live.paperSide(q)+(q.research?' · Research':'');
+  top.append(el('strong',name),el('span',closed?Live.paperOutcome(q.pnl):prior?'PENDING':q.research?'TRACKING':ok?'OPEN':'LAST OPEN',closed?'study-outcome '+color(q.pnl):'study-open'));
   card.append(top);
   const grid=el('div','','trade-summary');
   for(const [label,value,tone] of [[summary.estimated?'Stake (est.)':'Paid',fmt(c.paid),''],[q.reason==='Official settlement'?'Payout':'Received',closed?fmt(c.received):'—',''],['Net P&L',closed?fmt(c.profit,true):'—',closed?color(c.profit):'']]){
@@ -485,6 +496,7 @@ if(typeof document!=='undefined') (()=>{
   paperAmounts(detail,q,closed);
   sub(detail,et(q.entered,true)+' ET · '+(q.kind==='exploration'?'Exploratory':'Strict setup'));
   if(q.entry_reason)sub(detail,'Entry: '+q.entry_reason);
+  if(q.research)sub(detail,'Research only · '+q.decision+' · '+q.evidence_markets+' prior markets. Not a scored trade.');
   if(q.policy_version==='V21')sub(detail,'V21 · historical entry screen · hold to settlement');
   if(q.policy_version==='V20')sub(detail,'Adaptive paper test · '+(q.exit_policy==='hold'?'hold to settlement':'managed exit')+(q.entry_policy==='audit'?' · practice control':''));
   if(closed)sub(detail,'Closed '+et(q.exited,true)+' ET'+(q.reason?' · '+q.reason:''));
@@ -500,7 +512,7 @@ if(typeof document!=='undefined') (()=>{
   if(!a?.lanes){sub(host,'Waiting for study records.');return;}
   if(state.activeTab==='performance'){activePerformance(host,d,a);return;}
   const market=Live.roundMarket(a,state.market,timestamp());
-  const parts=Live.partitionPaper(a,market);
+  const parts=Live.partitionPaper(a,market),research=Live.partitionResearch(a,market);
   const current=ok&&market===a.market&&market===d?.last_tick?.market;
   // Preserve all entries until the next verified market begins, including closed ones.
   const open=parts.current.filter(q=>!Live.closedPaper(q)).length;
@@ -508,37 +520,43 @@ if(typeof document!=='undefined') (()=>{
    const end=d?.last_tick?.market===market?d.last_tick.closes:parts.current.find(q=>num(q.closes))?.closes;
    sub(host,(num(end)?et(end-900)+' – '+et(end)+' ET · ':'')+parts.current.length+' trades · '+open+' open · '+(parts.current.length-open)+' closed');
   }else sub(host,'Waiting for the current 15-minute market.');
+  if(research.current.length)sub(host,research.current.length+' research · '+research.current.filter(Live.closedPaper).length+' settled');
   if(!current&&market)sub(host,'Live data paused · retaining this round’s recorded trades.');
   sub(host,'Paper only · sized figures are estimates.');
   for(const k of lanes){
    const l=a.lanes[k];if(!l)continue;
    const r=el('div','','study-row'),top=el('div','','lineup');
-   top.append(el('strong',names[k]),el('span',Live.activityText(l,current),'study-status'));
+   const probes=research.current.filter(q=>q.lane===k).sort((x,y)=>x.entered-y.entered);
+   top.append(el('strong',names[k]),el('span',current&&probes.length&&!(l.window?.open>0)?(probes.every(Live.closedPaper)?'Research settled':'Research tracking'):Live.activityText(l,current),'study-status'));
    r.append(top);
    const records=parts.current.filter(q=>q.lane===k).sort((x,y)=>x.entered-y.entered||x.id-y.id);
    if(records.length){
     for(const q of records)r.append(studyTradeCard(q,current,false,false));
-   }else {
-    sub(r,market?'No qualified paper trade this round.':'Waiting for market');
-    if(l.research?.current){const o=l.research.current;sub(r,'Research: '+o.side+' · '+o.decision+' · '+o.evidence_markets+' prior markets');}
-   }
+   }else if(!probes.length)sub(r,market?'Waiting for a setup':'Waiting for market');
+   for(const q of probes)r.append(studyTradeCard(q,current,false,false));
    const w=records.filter(Live.closedPaper);
    if(w.length>1)sub(r,w.filter(q=>q.pnl>0).length+' won · '+w.filter(q=>q.pnl<0).length+' lost'+(w.some(q=>q.pnl===0)?' · '+w.filter(q=>q.pnl===0).length+' even':''));
    host.append(r);
   }
-  if(parts.pending.length){
+  if(parts.pending.length||research.pending.length){
    const pending=el('section','','study-history');
    pending.append(el('h3','Previous rounds · awaiting settlement','group-title'));
    sub(pending,'Waiting for official results.');
-   for(const q of parts.pending)pending.append(studyTradeCard(q,false,true));
+   for(const q of [...parts.pending,...research.pending])pending.append(studyTradeCard(q,false,true));
    host.append(pending);
   }
   const history=el('section','','study-history');
-  activeTape(history,a,parts);
+  activeTape(history,a,parts,research);
   host.append(history);
  }
- function activeTape(host,a,parts){
+ function activeTape(host,a,parts,research){
   host.append(el('h3','Trade history · previous rounds','group-title'));
+  const kind=el('div','','study-filters');
+  for(const [key,label] of [['research','Research'],['scored','Scored trades']]){
+   const b=el('button',label);b.type='button';b.setAttribute('aria-pressed',String(state.historyType===key));
+   b.onclick=()=>{state.historyType=key;state.activeLimit=5;state.key='';render()};kind.append(b);
+  }
+  host.append(kind);
   const filters=el('div','','study-filters');
   for(const k of ['all',...lanes]){
    const b=el('button',k==='all'?'All teams':names[k]);b.type='button';b.setAttribute('aria-pressed',String(state.activeFilter===k));
@@ -547,10 +565,11 @@ if(typeof document!=='undefined') (()=>{
   host.append(filters);
   if(!Array.isArray(a.recent)){sub(host,'Waiting for the active-study trade log.');return;}
   const match=q=>state.activeFilter==='all'||q.lane===state.activeFilter;
-  const records=parts.history.filter(match),visible=records.slice(0,state.activeLimit);
+  const isResearch=state.historyType==='research',group=isResearch?research:parts;
+  const records=group.history.filter(match),visible=records.slice(0,state.activeLimit);
   const closedTotal=lanes.filter(k=>state.activeFilter==='all'||state.activeFilter===k)
-   .reduce((n,k)=>n+(a.lanes[k]?.closed||0),0)-parts.current.filter(q=>match(q)&&Live.closedPaper(q)).length;
-  sub(host,visible.length+' of '+Math.max(0,closedTotal)+' closed trades');
+   .reduce((n,k)=>n+(isResearch?(a.lanes[k]?.research?.practice?.settled||0):(a.lanes[k]?.closed||0)),0)-group.current.filter(q=>match(q)&&Live.closedPaper(q)).length;
+  sub(host,visible.length+' of '+Math.max(0,closedTotal)+(isResearch?' settled research results':' closed trades'));
   if(!records.length){sub(host,'No completed trades from previous rounds in this view.');return;}
   for(const q of visible)host.append(studyTradeCard(q,true));
   if(visible.length<records.length){
@@ -568,7 +587,12 @@ if(typeof document!=='undefined') (()=>{
    const z=l.sized;
    if(l.adaptive?.version==='V21')row(card,'V21 paper net',l.adaptive.closed?dollars(l.adaptive.net):'Validating',color(l.adaptive.net),'detail');
    const detail=studyDetails('performance-'+k,'Details');
-   if(l.adaptive?.version==='V21'&&l.research)sub(card,l.research.settled+' research signals settled · '+l.research.qualified+' qualified');
+   if(l.adaptive?.version==='V21'&&l.research?.practice){
+    const p=l.research.practice;
+    row(card,'Research net',p.settled?dollars(p.net):'Waiting',color(p.net),'detail');
+    sub(card,p.wins+' won · '+p.losses+' lost'+(p.flat?' · '+p.flat+' even':'')+' · '+p.pending+' tracking');
+    if(l.adaptive.closed)sub(card,'Qualified: '+l.adaptive.wins+' won · '+(l.adaptive.losses??0)+' lost'+(l.adaptive.flat?' · '+l.adaptive.flat+' even':''));
+   }
    row(detail,'Closed outcomes',l.wins+' wins · '+(l.losses??'—')+' losses · '+(l.flat??'—')+' even','','detail');
    sub(detail,l.closed+' closed · '+l.markets+' distinct markets · '+l.exploration+' exploratory entries');
    if(l.paired)row(detail,'Matched hold / early exit',dollars(l.hold)+' / '+dollars(l.managed),'','detail');
@@ -583,7 +607,13 @@ if(typeof document!=='undefined') (()=>{
     sub(detail,v.closed+' closed · '+v.hold+' hold / '+v.managed+' managed entries');
    }
    if(l.replay)sub(detail,'Historical strict-entry replay: '+l.replay.markets+' recorded markets, '+l.replay.qualified+' passed · hold all '+dollars(l.replay.baseline_net)+' · screened hold '+dollars(l.replay.qualified_net)+'. Retrospective only.');
-   if(l.research&&l.adaptive?.version==='V21')sub(detail,'Research-only comparison includes every observed candidate, including qualified trades; net '+dollars(l.research.net)+'. Not added to scored results.');
+   if(l.research?.strict&&l.research?.exploration){
+    for(const [name,p] of [['All confirmed setups',l.research.strict],['Exploratory signals',l.research.exploration]]){
+     row(detail,name,p.settled?dollars(p.net):'Waiting',color(p.net),'detail');
+     sub(detail,p.wins+' won · '+p.losses+' lost · '+p.pending+' tracking');
+    }
+    sub(detail,'All confirmed setups include qualified and unqualified signals. Research net excludes qualified trades; results use one contract after costs.');
+   }
    if(l.learning){
     const p=l.learning,e=p.exit,x=p.exploration;
     sub(detail,'Learning: '+(e.prefer_hold?'Hold favored by historical check':'Managed exit remains baseline')+' · '+e.markets+' prior markets.');
@@ -594,7 +624,10 @@ if(typeof document!=='undefined') (()=>{
   }
   const scored=Live.activeScores(a);
   if(scored&&a.version_equity&&lanes.every(k=>a.lanes[k]?.adaptive?.version==='V21')){
-   equity(host,{lanes:Object.fromEntries(lanes.map(k=>[k,{...a.lanes[k].adaptive,pnl:a.lanes[k].adaptive.net}])),equity:a.version_equity},'V21 cumulative paper net');
+   if(a.research_equity&&lanes.every(k=>a.lanes[k].research?.practice)){
+    equity(host,{lanes:Object.fromEntries(lanes.map(k=>{const p=a.lanes[k].research.practice;return [k,{closed:p.settled,wins:p.wins,pnl:p.net}]})),equity:a.research_equity},'Research cumulative net');
+   }
+   equity(host,{lanes:Object.fromEntries(lanes.map(k=>[k,{...a.lanes[k].adaptive,pnl:a.lanes[k].adaptive.net}])),equity:a.version_equity},'V21 qualified cumulative net');
    const older=studyDetails('all-time-equity','All-time chart');equity(older,scored,'All-time cumulative paper net');host.append(older);
   }else if(scored)equity(host,scored);
   const research=studyDetails('forecast-research','Forecast research');
@@ -758,7 +791,7 @@ if(typeof document!=='undefined') (()=>{
   put('read',ok?'Paper engine online':'Waiting for data','');
   put('why',progress===null?'Waiting for verified active-study records.':progress+' active-study simulations recorded this window. Older strict trials are separate.');
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
-  const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.activeLimit,state.filter,state.selected,v.reason].join('/');
+  const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;
   $('quick').hidden=true;

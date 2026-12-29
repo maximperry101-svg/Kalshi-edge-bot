@@ -201,3 +201,20 @@ test('compact receipt uses sized paper results without confusing them with the o
  assert.equal(Live.compactMoney(null),'—');
  assert.equal(Live.compactMoney(.0001,true),'+$0.0001');
 });
+
+test('research receipts keep current tracking and settled past results separate',()=>{
+ const base={lane:'trend',side:'UP',research:true,price:.5,entry_fee:.02,entered:100,closes:900};
+ const old={...base,id:'research:trend:old:setup',market:'old',exited:901,pnl:.48,exit_price:1,exit_fee:0};
+ const now={...base,id:'research:trend:now:setup',market:'now',entered:1000,closes:1800,exited:null,pnl:null};
+ const pending={...base,id:'research:trend:pending:setup',market:'pending',pnl:null,exited:null};
+ const a={research_recent:[old,now,pending],recent:[]};
+ const p=Live.partitionResearch(a,'now');
+ assert.equal(p.current[0],now);
+ assert.equal(p.history[0],old);
+ assert.equal(p.pending[0],pending);
+ assert.equal(Live.paperOutcome(old.pnl),'WON');
+ assert.equal(Live.paperOutcome(-.52),'LOST');
+ assert.equal(Live.roundMarket(a,null,1200),'now');
+ assert.equal(Live.activeRecords(a).length,0);
+ assert.equal(Live.compactTrade(old,true).amounts.received,1);
+});

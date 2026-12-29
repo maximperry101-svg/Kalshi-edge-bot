@@ -46,9 +46,19 @@ class EntryLearningTests(unittest.TestCase):
         r=self.a.report("new",None)
         self.assertEqual(sum(q["closed"]+q["open"] for q in r["lanes"].values()),0)
         self.assertEqual(sum(q["research"]["observed"] for q in r["lanes"].values()),3)
+        self.assertEqual(len(r["research_recent"]),3)
+        self.assertTrue(all(q["pnl"] is None and q["research"] for q in r["research_recent"]))
         feed=Mock();feed.final.return_value="yes"
         self.a.settle(feed,901);self.a.settle(feed,902)
         self.assertEqual(feed.final.call_count,1)
+        settled=self.a.report("new",None)
+        for q in settled["research_recent"]:
+            self.assertEqual(q["exit_price"],1 if q["side"]=="UP" else 0)
+            self.assertAlmostEqual(q["pnl"],q["exit_price"]-q["price"]-q["entry_fee"])
+            b=settled["lanes"][q["lane"]]["research"]["practice"]
+            self.assertEqual(b["wins"]+b["losses"]+b["flat"],b["settled"])
+            self.assertAlmostEqual(b["net"],q["pnl"])
+            self.assertEqual(settled["research_equity"][q["lane"]][-1],[1,b["net"]])
         self.assertEqual(self.db.execute("SELECT count(pnl) FROM active_v21_observations").fetchone()[0],3)
         self.assertEqual(self.db.execute("SELECT count(*) FROM active_v19").fetchone()[0],0)
         self.assertEqual(historical(self.db,"trend",900),{})
@@ -64,6 +74,8 @@ class EntryLearningTests(unittest.TestCase):
         self.assertEqual(a["trade"]["exit_policy"],"hold")
         self.assertEqual(a["trade"]["paper_stake"],1)
         self.assertEqual(a["research"]["qualified"],1)
+        self.assertEqual(a["research"]["practice"]["observed"],0)
+        self.assertFalse(any(q["lane"]=="trend" for q in r["research_recent"]))
         self.assertEqual(a["closed"],60)
         feed=Mock();feed.final.return_value="no"
         self.a.settle(feed,901)
