@@ -22,6 +22,7 @@ import forecast_audit
 import forward_lab
 import ev_shadow
 import active_round
+import breakout_lab
 import opening
 import paper_lab
 import scalps
@@ -121,7 +122,7 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now)
@@ -219,6 +220,7 @@ class Engine:
         except Exception as exc:
             print("Trial unavailable", type(exc).__name__, flush=True)
         self.active_round = active_round.ActiveRound(db) if active else None
+        self.breakout_lab = breakout_lab.BreakoutLab(db,self.style_cutoff) if active else None
         self.next_final = 0
         self.archive,self.earlier,self.previous_model = historical(old,feed)
         self.model = baseline.training(db)
@@ -268,6 +270,7 @@ class Engine:
                 equity=current["equity"],lanes={k:{field:value for field,value in a.items()
                     if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
         data["active_round"] = self.active_round.report(ticker,book) if self.active_round else None
+        data["breakout_lab"] = self.breakout_lab.report() if self.breakout_lab else None
         data["dip_test"] = traders.dips(self.db)
         data["standings"] = traders.standings(self.db,now)
         return data
@@ -312,6 +315,13 @@ class Engine:
                     self.active_round.reset()
                     print("Active rounds paused",type(exc).__name__,flush=True)
             scalps.step(self.db,*window,at,book,votes,tick)
+            if self.breakout_lab:
+                try:
+                    with self.db:
+                        self.breakout_lab.step(tick,self.team.data,book,bars,votes,self.entry_ready and clock()-bt<=4)
+                except Exception as exc:
+                    self.breakout_lab.reset()
+                    print("Breakout research paused",type(exc).__name__,flush=True)
             if self.shadow:
                 try:
                     self.shadow.offer(tick,book,votes,self.entry_ready,bt)
@@ -347,6 +357,8 @@ class Engine:
         self.entry_ready = False
         if self.active_round:
             self.active_round.reset()
+        if self.breakout_lab:
+            self.breakout_lab.reset()
         opening.quorum = None
         if self.shadow:
             self.shadow.reset=True

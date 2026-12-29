@@ -601,6 +601,26 @@ if(typeof document!=='undefined') (()=>{
   }
  }
  function activePerformance(host,d,a){
+  if(d.breakout_lab){
+   const b=d.breakout_lab,panel=el('div','','study-trade performance-tile');
+   panel.append(el('h3','Strict Breakout research','group-title'));
+   sub(panel,b.settled+' matched settled · '+(b.captured-b.settled)+' tracking · paper only');
+   for(const [key,label] of [['strict','Original strict Breakout'],['combined','Price + forecast filter'],['managed','Adaptive exits'],['combined_managed','Combined + adaptive exits']]){
+    const v=b.arms[key];row(panel,label+' ('+v.trades+')',b.settled?dollars(v.net):'Waiting',color(v.net),'detail');
+   }
+   const more=studyDetails('breakout-lab','Price bands and capacity');
+   for(const [key,label] of [['under32','Under 32¢'],['32to64','32–64¢'],['over64','Over 64¢']]){
+    const v=b.historical[key];if(v)row(more,label+' · '+v.trades+' historic',dollars(v.net),color(v.net),'detail');
+   }
+   sub(more,'Historical price groups are descriptive, not tested filters.');
+   for(const [key,label] of [['price','Price only'],['forecast','Forecast only']]){
+    const v=b.arms[key];row(more,label+' ('+v.trades+')',b.settled?dollars(v.net):'Waiting',color(v.net),'detail');
+   }
+   const c=b.capacity;row(more,'$5 capacity trial · settlement',c.opportunities?dollars(c.net):'Waiting',color(c.net),'detail');
+   sub(more,c.contracts+' modeled contracts · '+dollars(c.paid)+' spent · '+c.full_budget_depth+' / '+c.opportunities+' with displayed depth for target size');
+   sub(more,'Depth estimate only, not executable fills. Exact same entry sample; no automatic promotion.');
+   panel.append(more);host.append(panel);
+  }
   sub(host,'All-time paper net · after modeled costs');
   for(const k of lanes){
    const l=a.lanes[k];if(!l)continue;

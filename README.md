@@ -336,3 +336,12 @@ fill or maximum loss. All exits require confirmation on a subsequent fresh quote
 An additional entry screen accepts only genuine setups whose two heuristic forecasts
 both exceed modeled all-in entry cost by 4 cents. Reports matched net results after
 modeled fees/slippage, with abstentions zero. Existing V21/V22/S1 are unchanged.
+
+### B1 strict Breakout research
+Original strict Breakout remains untouched. B1 records new strict entries at their
+actual paper fill and compares matched settlement, 32–64 cent entry price screen,
+two-estimate net edge screen, the intersection, P1 adaptive exits and the combined
+screen with P1. Historical price-group totals are descriptive, not optimized.
+A separate hypothetical $5 capacity arm uses only displayed top-of-book entry
+depth, whole contracts and modeled per-contract fees; holds to official settlement.
+It does not claim actual fills or scale live capital. All arms are forward-only.
