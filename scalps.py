@@ -289,4 +289,8 @@ def report(db, ticker, quotes=None, after_id=0):
     for row in db.execute("SELECT * FROM scalps WHERE exited IS NULL"):
         lanes[row["lane"]]["open"] = trade(row)
     recent = [trade(r) for r in db.execute("SELECT * FROM scalps ORDER BY id DESC LIMIT 18")]
-    return dict(lanes=lanes, recent=recent, equity=curves)
+    # Strict Breakout has its own tape: other lanes cannot crowd its activity out.
+    featured = [trade(r) for r in db.execute("""SELECT s.* FROM scalps s
+        JOIN styles_v1 v ON v.trade=s.id WHERE s.lane='consensus'
+        ORDER BY s.id DESC LIMIT 24""")]
+    return dict(lanes=lanes, recent=recent, featured=featured, equity=curves)

@@ -117,6 +117,12 @@ class GuideTests(TestCase):
         self.assertEqual(d["guide"]["votes"]["consensus"],"UP")
         for key in ("reversal","consensus"):
             self.assertEqual(d["scalps"]["lanes"][key]["open"]["side"],"UP")
+        self.assertEqual(len(d["scalps"]["featured"]),1)
+        at=d["last_tick"]["at"]
+        with patch.object(guide.legacy,"WATCH_URL",""),patch.object(guide,"PUBLIC",d):
+            stale=guide.export(False,at+guide.FRESH+1)
+            self.assertIsNone(stale["scalps"]["featured"][0]["mark"])
+            self.assertEqual(stale["scalps"]["featured"][0]["id"],d["scalps"]["featured"][0]["id"])
         d = self.quote(905,49450,book(),NEXT)
         self.assertFalse(d["paired"])
         self.assertIsNone(d["scalps"]["lanes"]["consensus"]["open"]["mark"])

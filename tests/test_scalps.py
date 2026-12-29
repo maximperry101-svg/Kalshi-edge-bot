@@ -202,6 +202,26 @@ class Scalps(TestCase):
         self.assertEqual(d['lanes']['consensus']['closed'],0)
         self.assertEqual(s.report(self.db,A)['equity']['trend'],curve)
 
+    def test_featured_tape_contains_only_strict_breakout_unaffected_by_other_lanes(self):
+        def insert(i,lane,strict):
+            opened=T+i*900
+            c=self.db.execute("""INSERT INTO scalps(lane,market,opened,closes,side,signal,signal_ask,entered,ask,price,entry_fee,
+                exited,exit_price,exit_fee,pnl,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (lane,"KXBTC15M-FEATURE"+str(i),opened,opened+900,"UP",opened+300,7000,opened+303,
+                 7000,7100,150,opened+905,10000,0,2750,"Final UP"))
+            if strict:self.db.execute("INSERT INTO styles_v1(trade,target) VALUES(?,?)",(c.lastrowid,49000))
+            return c.lastrowid
+        with self.db:
+            old=insert(0,"consensus",False)
+            focus=insert(1,"consensus",True)
+            for i in range(2,30):insert(i,"trend",True)
+        d=s.report(self.db,A)
+        self.assertNotIn(focus,[r["id"] for r in d["recent"]])
+        self.assertEqual([r["id"] for r in d["featured"]],[focus])
+        self.assertNotIn(old,[r["id"] for r in d["featured"]])
+        self.assertEqual(d["featured"][0]["price"],.71)
+        self.assertEqual(d["featured"][0]["pnl"],.275)
+
     def test_new_period_excludes_existing_open_and_persists_after_restart(self):
         import team
         self.tick(25)

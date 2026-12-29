@@ -234,3 +234,17 @@ test('strict round receipts preserve completed trades and separate the current-e
  assert.deepEqual(r.history.map(q=>q.id),[7,5]);
  assert.deepEqual(r.pending.map(q=>q.id),[6,4]);
 });
+test('featured tape keeps only original strict Breakout, separates pending and preserves round receipts',()=>{
+ const d=packet();d.styles={after_id:2};
+ const q=(id,lane,market,exited,pnl)=>({id,lane,side:'UP',market,entered:1030,price:.71,ask:.70,entry_fee:.015,exited,pnl,reason:exited?'Final UP':'Open'});
+ d.scalps.featured=[q(10,'consensus','A',null,null),q(9,'trend','A',1050,.2),q(8,'consensus','OLD',1040,.275),q(7,'consensus','PRIOR',null,null),q(2,'consensus','OLD',1040,.275)];
+ d.scalps.recent=[];
+ let rows=Live.featuredRecords(d,'A');
+ assert.deepEqual(rows.current.map(x=>x.id),[10]);
+ assert.deepEqual(rows.history.map(x=>x.id),[8]);
+ assert.equal(rows.history[0].reason,'Official settlement');
+ assert.deepEqual(rows.pending.map(x=>x.id),[7]);
+ rows=Live.featuredRecords(d,'NEXT');
+ assert.deepEqual(rows.pending.map(x=>x.id),[10,7]);
+ assert.equal(Live.paperCashflows(d.scalps.featured[0],false).paid,.725);
+});
