@@ -15,6 +15,7 @@ import time
 from urllib.parse import urlsplit
 
 import db_utils
+import account_read
 import requests
 
 import bot10 as legacy
@@ -159,7 +160,9 @@ def access_policy(path, authorization, *, dashboard_hash, admin_token, reviewer=
     """Return (allowed, challenge, private). The health probe has no trading data."""
     if path == "/healthz":
         return True, None, False
-    admin_route = path in ("/status", "/status.json") or (path == "/" and reviewer)
+    if path == "/account-check" and (reviewer or not (dashboard_hash or admin_token)):
+        return False, 'Basic realm="Edge private dashboard", charset="UTF-8"', True
+    admin_route = path in ("/status", "/status.json", "/account-check") or (path == "/" and reviewer)
     scheme, _, value = authorization.partition(" ")
     basic_ok = False
     if dashboard_hash and scheme.lower() == "basic":
@@ -194,6 +197,8 @@ class H(BaseHTTPRequestHandler):
                 reviewer=bool(legacy.WATCH_URL))
             if not allowed:
                 status, body = 401, b'{"error":"Unauthorized"}'
+            elif path == "/account-check":
+                body = json.dumps(account_read.status(), allow_nan=False).encode()
             elif path == "/opening.json":
                 view = export(False,time.time()) if not legacy.WATCH_URL else {}
                 summary = {k:view.get(k) for k in ("updated","last_tick","comparison","archive")}
