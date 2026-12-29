@@ -639,7 +639,31 @@ if(typeof document!=='undefined') (()=>{
    more.onclick=()=>{state.activeLimit+=15;state.key='';render()};host.append(more);
   }
  }
+ function valueAudit(host,a){
+  const panel=el('div','','study-trade performance-tile');
+  panel.append(el('h3','Price vs. probability · value study','group-title'));
+  sub(panel,'Paper only · one contract at minute 5 · official results');
+  if(!a){sub(panel,'Waiting for the first audit reading.');host.append(panel);return;}
+  sub(panel,a.settled+' settled · '+(a.captured-a.settled)+' tracking');
+  for(const [k,label] of [['favorite','Always buy favorite'],['raw_always','Best estimated value, no filter'],['raw_edge','Only estimated edge ≥ 4¢']]){
+   const v=a.arms[k];row(panel,label+' · '+v.trades,v.markets?dollars(v.net):'Waiting',color(v.net),'detail');
+  }
+  const details=studyDetails('value-audit','Calibration, price ranges and skipped trades');
+  sub(details,'Matched forward sample · '+a.validation+' settled markets with at least '+a.fit_min+' earlier outcomes in the probability bucket.');
+  for(const [k,label] of [['favorite','Favorite'],['raw_always','Best estimated value'],['raw_edge','Raw 4¢ filter'],['calibrated_edge','Calibrated + market-anchored 4¢ filter']]){
+   const v=a.matched[k];row(details,label+' · '+v.trades,v.markets?dollars(v.net):'Waiting',color(v.net),'detail');
+   if(num(v.per_market))sub(details,'Net per opportunity '+net(v.per_market)+' · '+v.wins+' won');
+  }
+  for(const [k,label] of [['under32','Under 32¢'],['32to64','32–64¢'],['over64','Over 64¢']]){
+   const v=a.bands[k];row(details,label+' · '+v.trades,v.markets?dollars(v.net):'Waiting',color(v.net),'detail');
+  }
+  const r=a.rejected;sub(details,r.count+' skipped · '+r.missed_wins+' missed wins · '+r.avoided_losses+' avoided losses');
+  row(details,'Net if skipped signals were taken',r.count?dollars(r.net_if_taken):'Waiting',color(r.net_if_taken),'detail');
+  sub(details,'Actual sampled ask + modeled fee and 1¢ slippage; no historical fill reconstruction or automatic promotion. Estimated value is not guaranteed.');
+  panel.append(details);host.append(panel);
+ }
  function activePerformance(host,d,a){
+  valueAudit(host,d.forecast_audit?.value_audit);
   if(d.breakout_lab){
    const b=d.breakout_lab,panel=el('div','','study-trade performance-tile');
    panel.append(el('h3','Strict Breakout research','group-title'));

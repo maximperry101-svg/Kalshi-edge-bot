@@ -296,7 +296,7 @@ class Engine:
         tick,read,parts = self.team.update(window,target,at,feeds,book,self.model,self.previous_model)
         if self.audit is not None:
             # Nonblocking observation only. This result is never used by a signal.
-            try:self.audit.offer(tick,read)
+            try:self.audit.offer(tick,read,book if self.entry_ready and bt is not None and 0<=clock()-bt<=4 else None)
             except Exception as exc:print("Forecast audit capture paused",type(exc).__name__,flush=True)
         reasons = (read["reason"],)*2
         if book:

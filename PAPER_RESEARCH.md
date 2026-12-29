@@ -65,3 +65,29 @@ day may be partial. Late official resolutions can update historical aggregates.
 This is a descriptive forward-observation report, not a frozen-model holdout,
 retrospective strategy discovery, or an automated promotion mechanism. Existing
 model weights may change over time. No new dependencies or trade changes.
+
+### E1 — price versus probability (forward value study)
+
+At the existing forecast auditor's fixed minute-five checkpoint, the first
+valid sample can also record both asks if the main engine has confirmed two
+fresh quotes, displayed depth covers at least one contract per side, and the
+spread is at most two cents. The historical audit is not changed; observations
+without verified executable-side quotes are not backfilled.
+
+Four fixed, independent one-contract settlement arms compare the market favorite,
+the best estimated value without a filter, its four-cent net-edge filter, and a
+calibrated/market-anchored four-cent filter. All use one cent of modeled entry
+slippage and the existing modeled entry fee, not actual fills. Both sides are
+considered at the captured asks. The calibrated forecast uses only officially
+resolved earlier checkpoint observations from its probability bucket (minimum
+25, latest 500 maximum), shrinks the residual and blends halfway toward the
+market midpoint. The adjusted value is frozen at capture; the four arms are
+also compared on the identical calibration-ready forward sample.
+
+The report includes net profit per opportunity with skips valued at zero, net
+per accepted trade, descriptive price bands and missed wins/avoided losses.
+Existing resolutions are reused; E1 makes no extra market requests and cannot
+place orders or promote rules. Neither the fixed threshold nor the calibration
+formula is claimed optimal. Positive net on a small sample is not evidence of a
+durable edge; the descriptive lower bound assumes independent samples and is not
+a promotion threshold. Existing traders and ledgers remain unchanged.

@@ -6,6 +6,7 @@ import re
 import time
 
 import db_utils
+import value_audit
 import requests
 from opening import Quotes
 
@@ -52,13 +53,17 @@ def setup(db):
             CHECK(main BETWEEN 0 AND 1 AND practice BETWEEN 0 AND 1 AND earlier BETWEEN 0 AND 1 AND midpoint BETWEEN 0 AND 1))''')
         db.execute('CREATE INDEX IF NOT EXISTS audit_due ON forecast_observations(outcome,next_check)')
         db.execute('CREATE INDEX IF NOT EXISTS audit_opened ON forecast_observations(opened)')
+        value_audit.setup(db)
 
 
-def record(db, item):
+def record(db, item, pair=None):
     with db:
-        return db.execute('''INSERT OR IGNORE INTO forecast_observations
+        created=db.execute('''INSERT OR IGNORE INTO forecast_observations
             (market,opened,closes,observed,main,practice,earlier,midpoint,next_check)
             VALUES(?,?,?,?,?,?,?,?,?)''',(*item,item[2])).rowcount == 1
+        if created and pair is not None:
+            value_audit.record(db,item,pair)
+        return created
 
 
 def resolve(db, feed, now):
@@ -111,7 +116,7 @@ def summary(db, now):
     output={'state':'collecting' if not settled else 'measured','captured':total,'settled':settled,
             'unresolved':total-settled,'expired_unresolved':expired,'checkpoint_seconds':CHECKPOINT,
             'updated':now,'models':{},'chronological':chronological_report(db,now),
-            'daily_min_settled':DAILY_MIN_SETTLED}
+            'daily_min_settled':DAILY_MIN_SETTLED,'value_audit':value_audit.report(db)}
     if not settled:return output
     for key in MODELS:
         # Keys are fixed identifiers, not user input.
@@ -132,11 +137,11 @@ class Observer:
         self.last_market=None
         self.snapshot={'state':'starting','captured':0,'settled':0,'unresolved':0,'models':{}}
 
-    def offer(self,tick,stats):
+    def offer(self,tick,stats,book=None):
         if tick.get("market")==self.last_market:return False
         item=sample(tick,stats)
         if item is None:return False
-        try:self.inbox.put_nowait(item)
+        try:self.inbox.put_nowait((item,value_audit.quotes(tick,book)))
         except queue.Full:return False
         self.last_market=item[0]
         return True
@@ -159,7 +164,7 @@ class Observer:
                 now=time.time();changed=False
                 try:item=self.inbox.get(timeout=1)
                 except queue.Empty:item=None
-                if item is not None:changed=record(db,item)
+                if item is not None:changed=record(db,*item)
                 if now>=next_check:
                     resolve(db,feed,now);next_check=now+RETRY_SECONDS;changed=True
                 if changed:self.snapshot=summary(db,time.time())
