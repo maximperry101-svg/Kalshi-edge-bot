@@ -12,7 +12,7 @@ class ActiveTest(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.row_factory=sqlite3.Row
         self.db.execute("CREATE TABLE scalp_outcomes (market TEXT PRIMARY KEY,side TEXT,resolved REAL)")
-        self.a=ActiveRound(self.db)
+        self.a=ActiveRound(self.db,version="V20")
         self.history=[]
 
     def tick(self,at,spot=100,ask=5100,ready=True):
@@ -166,7 +166,7 @@ class ActiveTest(unittest.TestCase):
     def test_migration_preserves_prior_rows_and_default_managed_policy(self):
         self.seed_paired("trend","setup",-500,500,n=1)
         old=self.db.execute("SELECT id,pnl,hold FROM active_v19").fetchone()
-        a=ActiveRound(self.db)
+        a=ActiveRound(self.db,version="V20")
         new=self.db.execute("SELECT id,pnl,hold,policy_version,exit_policy FROM active_v19").fetchone()
         self.assertEqual(tuple(old),tuple(new)[:3])
         self.assertEqual(tuple(new)[3:],("V19","managed"))

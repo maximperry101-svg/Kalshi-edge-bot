@@ -273,3 +273,25 @@ stay in Lifetime. Current filters the tape, window recap, net, win rate,
 curves and matched comparisons by entry ID. Live states, risk limits and
 all learning ledgers remain independent of the display period. The original
 API fields retain lifetime semantics. The new period object is additive.
+
+### V21 active paper entry learning
+
+V21 preserves existing V19/V20 records and starts a distinct scored paper
+version. Each lane evaluates its own first confirmed strict setup and logs
+one strict and one exploratory observation per market (if available).
+Observations settle against the official result and never enter the scored
+ledger unless qualified. Eligibility uses up to 120 previously settled,
+market-distinct samples matched by lane, setup type, and entry price band.
+Both chronological train/check segments must show positive net expectancy
+(after modeled fees/slippage), with at least 45 distinct markets, a four-cent
+margin, and conservative uncertainty checks at the current entry cost.
+Qualified V21 samples use the baseline $1 proportional paper stake and hold
+to official settlement. No live execution or automatic stake scaling.
+Existing positions settle under their original policies.
+
+Performance separates the V21 curve from the all-time historical curve.
+An optional historical replay compares holding all recorded strict entries
+with holding only entries that clear the chronological evidence filter.
+It is retrospective, omits unavailable historical signals and is not a
+guarantee of future returns. V21 may have zero scored trades for an extended
+period when evidence is insufficient; research observations continue.

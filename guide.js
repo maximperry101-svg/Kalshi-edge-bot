@@ -137,6 +137,7 @@ const Live = (() => {
   if(!ok)return 'Data paused';
   if(l.window?.open>0||l.trade&&l.trade.exited==null)return l.trade?.exit_policy==='hold'?'Open · holding to settlement':'Simulation open';
   const s=l.state||'';
+  if(s.startsWith('Research only'))return 'Research only · not qualified';
   if(s.startsWith('Exploration skipped'))return 'Skipping historically losing practice setup';
   if(s==='Round complete'||s==='Entry window closed')return 'Window finished';
   if(s==='Reassessing after exit')return 'Reviewing a completed simulation';
@@ -310,9 +311,9 @@ if(typeof document!=='undefined') (()=>{
   const q=Live.currentTrades(d).find(q=>q.id===state.selected&&num(q.exited)&&q.exited>=q.entered&&q.exited<=t.at&&num(q.pnl));
   if(q){detail.hidden=false;detail.replaceChildren(el('strong',names[q.lane]+' · completed paper trade · '+et(q.exited,true)+' ET'),el('span','Recorded '+q.side+' entry '+cents(q.price)+' · Exit '+cents(q.exit_price)+' · Result '+net(q.pnl)+' after costs · '+(q.reason||'Recorded')));}
  }
- function equity(host,s){
+ function equity(host,s,title='Cumulative paper net'){
   const sets=lanes.map(k=>[k,Live.curve(s.lanes[k],s.equity?.[k])]).filter(([,p])=>p.length>1);
-  const wrap=el('div','','equity-wrap');wrap.append(el('div','Cumulative paper net','equity-title'));
+  const wrap=el('div','','equity-wrap');wrap.append(el('div',title,'equity-title'));
   if(!sets.length){wrap.append(el('p','No closed-trade curve yet.','sub'));host.append(wrap);return;}
   const W=320,H=145,L=39,R=11,T=13,B=23,values=sets.flatMap(([,p])=>p.map(r=>r[1]));
   let low=Math.min(0,...values),high=Math.max(0,...values);if(high-low<.1){low-=.05;high+=.05;}
@@ -484,6 +485,7 @@ if(typeof document!=='undefined') (()=>{
   paperAmounts(detail,q,closed);
   sub(detail,et(q.entered,true)+' ET · '+(q.kind==='exploration'?'Exploratory':'Strict setup'));
   if(q.entry_reason)sub(detail,'Entry: '+q.entry_reason);
+  if(q.policy_version==='V21')sub(detail,'V21 · historical entry screen · hold to settlement');
   if(q.policy_version==='V20')sub(detail,'Adaptive paper test · '+(q.exit_policy==='hold'?'hold to settlement':'managed exit')+(q.entry_policy==='audit'?' · practice control':''));
   if(closed)sub(detail,'Closed '+et(q.exited,true)+' ET'+(q.reason?' · '+q.reason:''));
   else if(prior)sub(detail,'Previous round ended; official result not yet recorded.');
@@ -516,7 +518,10 @@ if(typeof document!=='undefined') (()=>{
    const records=parts.current.filter(q=>q.lane===k).sort((x,y)=>x.entered-y.entered||x.id-y.id);
    if(records.length){
     for(const q of records)r.append(studyTradeCard(q,current,false,false));
-   }else sub(r,market?'No paper trade recorded this round.':'Waiting for market');
+   }else {
+    sub(r,market?'No qualified paper trade this round.':'Waiting for market');
+    if(l.research?.current){const o=l.research.current;sub(r,'Research: '+o.side+' · '+o.decision+' · '+o.evidence_markets+' prior markets');}
+   }
    const w=records.filter(Live.closedPaper);
    if(w.length>1)sub(r,w.filter(q=>q.pnl>0).length+' won · '+w.filter(q=>q.pnl<0).length+' lost'+(w.some(q=>q.pnl===0)?' · '+w.filter(q=>q.pnl===0).length+' even':''));
    host.append(r);
@@ -561,20 +566,24 @@ if(typeof document!=='undefined') (()=>{
    head.append(el('strong',names[k]),el('b',l.closed?dollars(l.net):'—',color(l.net)));card.append(head);
    sub(card,(l.closed?pc(l.wins/l.closed):'—')+' win rate · '+l.closed+' trades (1 contract each)');
    const z=l.sized;
-   if(z)row(card,'Sized paper net (new)',z.closed?dollars(z.net):'No closed trades',color(z.net),'detail');
+   if(l.adaptive?.version==='V21')row(card,'V21 paper net',l.adaptive.closed?dollars(l.adaptive.net):'Validating',color(l.adaptive.net),'detail');
    const detail=studyDetails('performance-'+k,'Details');
+   if(l.adaptive?.version==='V21'&&l.research)sub(card,l.research.settled+' research signals settled · '+l.research.qualified+' qualified');
    row(detail,'Closed outcomes',l.wins+' wins · '+(l.losses??'—')+' losses · '+(l.flat??'—')+' even','','detail');
    sub(detail,l.closed+' closed · '+l.markets+' distinct markets · '+l.exploration+' exploratory entries');
    if(l.paired)row(detail,'Matched hold / early exit',dollars(l.hold)+' / '+dollars(l.managed),'','detail');
    if(z){
+    row(detail,'Sized paper net (all sized entries)',z.closed?dollars(z.net):'No closed trades',color(z.net),'detail');
     sub(detail,z.closed+' closed · '+z.one+' × $1 · '+z.two+' × $2 · '+z.five+' × $5 entries');
     if(z.spent>0)sub(detail,'Cumulative paper stake: '+dollars(z.spent)+' · net return '+(100*z.net/z.spent).toFixed(1)+'%');
    }
    if(l.adaptive){
     const v=l.adaptive;
-    row(detail,'V20 results (new rules only)',v.closed?dollars(v.net):'Collecting results',color(v.net),'detail');
+    row(detail,(v.version||'V20')+' results (new rules only)',v.closed?dollars(v.net):'Collecting results',color(v.net),'detail');
     sub(detail,v.closed+' closed · '+v.hold+' hold / '+v.managed+' managed entries');
    }
+   if(l.replay)sub(detail,'Historical strict-entry replay: '+l.replay.markets+' recorded markets, '+l.replay.qualified+' passed · hold all '+dollars(l.replay.baseline_net)+' · screened hold '+dollars(l.replay.qualified_net)+'. Retrospective only.');
+   if(l.research&&l.adaptive?.version==='V21')sub(detail,'Research-only comparison includes every observed candidate, including qualified trades; net '+dollars(l.research.net)+'. Not added to scored results.');
    if(l.learning){
     const p=l.learning,e=p.exit,x=p.exploration;
     sub(detail,'Learning: '+(e.prefer_hold?'Hold favored by historical check':'Managed exit remains baseline')+' · '+e.markets+' prior markets.');
@@ -583,7 +592,11 @@ if(typeof document!=='undefined') (()=>{
    }
    card.append(detail);host.append(card);
   }
-  const scored=Live.activeScores(a);if(scored)equity(host,scored);
+  const scored=Live.activeScores(a);
+  if(scored&&a.version_equity&&lanes.every(k=>a.lanes[k]?.adaptive?.version==='V21')){
+   equity(host,{lanes:Object.fromEntries(lanes.map(k=>[k,{...a.lanes[k].adaptive,pnl:a.lanes[k].adaptive.net}])),equity:a.version_equity},'V21 cumulative paper net');
+   const older=studyDetails('all-time-equity','All-time chart');equity(older,scored,'All-time cumulative paper net');host.append(older);
+  }else if(scored)equity(host,scored);
   const research=studyDetails('forecast-research','Forecast research');
   forecastQuality(research,d.forecast_audit);host.append(research);
  }

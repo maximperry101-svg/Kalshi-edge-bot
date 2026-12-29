@@ -4,13 +4,14 @@ import hashlib
 import statistics
 
 import traders
+import entry_learning
 from execution_adapter import EXECUTOR
 from scalps import LANES, _valid, _sale
 
 MAX = {"trend":3, "reversal":3, "consensus":2}
 # Exploratory first entries remain a separate research sample.
 FALLBACK = {"trend":180, "reversal":240, "consensus":330}
-VERSION = "V20"
+VERSION = "V21"
 # Use chronological, distinct market groups rather than treating multiple correlated
 # tickets in the same 15-minute window as independent observations.
 MIN_MARKETS = 45
@@ -103,8 +104,11 @@ def features(history, tick, bars):
 
 
 class ActiveRound:
-    def __init__(self,db):
+    def __init__(self,db,version=VERSION):
         self.db=db
+        self.version=version
+        self.entry_evidence={}
+        self.replay={}
         self.pending={}
         self.states={}
         self.equity_cache={}
@@ -134,7 +138,8 @@ class ActiveRound:
             if "size_reason" not in columns:
                 db.execute("ALTER TABLE active_v19 ADD COLUMN size_reason TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS active_v19_policy ON active_v19(lane,exit_policy,closes)")
-        print("V20 adaptive paper rounds initialized",flush=True)
+            entry_learning.setup(db)
+        print(self.version+" adaptive paper rounds initialized",flush=True)
 
     def reset(self):
         self.pending.clear()
@@ -144,6 +149,11 @@ class ActiveRound:
 
     def learn(self,market,opened):
         if self.learning_market==market:
+            return
+        if self.version=="V21":
+            self.entry_evidence={lane:entry_learning.historical(self.db,lane,opened) for lane in LANES}
+            self.replay={lane:entry_learning.replay(self.db,lane,opened) for lane in LANES}
+            self.learning_market=market
             return
         # Only paired, historically managed entries may train the exit comparison.
         # Hold-only trades have no observed managed counterfactual, so exclude them.
@@ -253,7 +263,7 @@ class ActiveRound:
                 prior=self.pending.pop(lane,None)
                 n,last=db.execute("SELECT count(*),max(exited) FROM active_v19 WHERE lane=? AND market=?",
                                   (lane,market)).fetchone()
-                if n>=MAX[lane] or tick["closes"]-at<=90:
+                if n>=(1 if self.version=="V21" else MAX[lane]) or tick["closes"]-at<=90:
                     self.states[lane]="Round complete" if n else "Entry window closed"
                     continue
                 if last and at-last<20:
@@ -271,7 +281,7 @@ class ActiveRound:
                     kind="exploration"
                     reason={"trend":"Local trend bias","reversal":"Recent range mean-reversion bias",
                             "consensus":"Opening range directional bias"}[lane]
-                if kind=="exploration" and not self.learning[lane]["exploration_allowed"]:
+                if self.version!="V21" and kind=="exploration" and not self.learning[lane]["exploration_allowed"]:
                     self.states[lane]="Exploration skipped · historically negative net results"
                     continue
                 if not side:
@@ -286,6 +296,33 @@ class ActiveRound:
                     self.states[lane]="Confirming "+kind
                     continue
                 price,fee=EXECUTOR.fill(ask)
+                if self.version=="V21":
+                    # Observations are separate from the scored paper trade ledger.
+                    # One candidate per lane/market/kind; no repeated attempts to shop for a passing signal.
+                    observed=db.execute("SELECT decision FROM active_v21_observations WHERE lane=? AND market=? AND kind=?",(lane,market,kind)).fetchone()
+                    if observed:
+                        self.states[lane]="Research only · "+observed[0]
+                        continue
+                    stats=self.entry_evidence[lane].get((kind,entry_learning.band(price)),entry_learning.evidence([]))
+                    decision=("research only" if kind!="setup" else
+                              "qualified" if entry_learning.approve(stats,price+fee) else
+                              "insufficient evidence" if stats["markets"]<entry_learning.MIN_MARKETS else "no validated edge")
+                    cur=db.execute("""INSERT OR IGNORE INTO active_v21_observations
+                        (lane,market,kind,closes,entered,side,price,entry_fee,decision,evidence_markets)
+                        VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                        (lane,market,kind,tick["closes"],at,side,price,fee,decision,stats["markets"]))
+                    if not cur.rowcount or decision!="qualified":
+                        self.states[lane]="Research only · "+decision if decision!="research only" else "Research only · exploratory signal"
+                        continue
+                    anchor=f["mid"] if lane=="consensus" else tick["btc"]
+                    db.execute("""INSERT INTO active_v19(lane,market,closes,side,entered,ask,price,
+                        entry_fee,kind,entry_reason,anchor,peak,policy_version,exit_policy,entry_policy,paper_stake,size_reason)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (lane,market,tick["closes"],side,at,ask,price,fee,kind,reason,anchor,0,
+                         self.version,"hold","validated",1,"Baseline paper stake · no scaling during validation"))
+                    print("V21 qualified paper entry",lane,market,side,price/10000,stats["markets"],flush=True)
+                    self.states[lane]="Holding to official settlement · validated historical screen"
+                    continue
                 exit_policy=self.learning[lane]["exit_policy"]
                 entry_policy=("audit" if kind=="exploration" and self.learning[lane]["exploration"]["suppress_exploration"] else "standard")
                 # Assign a fixed dollar budget at entry. The actual existing
@@ -300,14 +337,17 @@ class ActiveRound:
                 anchor=f["mid"] if lane=="consensus" else tick["btc"]
                 db.execute("""INSERT INTO active_v19(lane,market,closes,side,entered,ask,price,
                     entry_fee,kind,entry_reason,anchor,peak,policy_version,exit_policy,entry_policy,paper_stake,size_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (lane,market,tick["closes"],side,at,ask,price,fee,kind,reason,anchor,0,VERSION,exit_policy,entry_policy,stake,size_reason))
+                    (lane,market,tick["closes"],side,at,ask,price,fee,kind,reason,anchor,0,self.version,exit_policy,entry_policy,stake,size_reason))
                 print("V20 paper entry",lane,market,side,kind,price/10000,exit_policy,entry_policy,"stake",stake,flush=True)
                 self.states[lane]="Holding to official settlement · "+reason if exit_policy=="hold" else "Holding · "+reason
 
     def settle(self,feed,now):
         db=self.db
-        for (market,) in db.execute("""SELECT DISTINCT market FROM active_v19
-                         WHERE hold IS NULL AND closes<=? ORDER BY closes LIMIT 8""",(now,)).fetchall():
+        for (market,) in db.execute("""SELECT market FROM (
+                         SELECT market,closes FROM active_v19 WHERE hold IS NULL AND closes<=?
+                         UNION ALL SELECT market,closes FROM active_v21_observations
+                         WHERE resolved IS NULL AND closes<=?)
+                         GROUP BY market ORDER BY min(closes) LIMIT 8""",(now,now,)).fetchall():
             cached=db.execute("SELECT side FROM scalp_outcomes WHERE market=?",(market,)).fetchone()
             try:
                 result=("yes" if cached[0]=="UP" else "no") if cached else feed.final(market)
@@ -322,12 +362,15 @@ class ActiveRound:
                     exit_fee=coalesce(exit_fee,0),pnl=coalesce(pnl,(side=?)*10000-price-entry_fee),
                     exit_reason=CASE WHEN exited IS NULL THEN 'Official settlement' ELSE exit_reason END
                     WHERE market=? AND closes<=? AND hold IS NULL""",(side,now,side,side,market,now))
-                print("V19 round finalized",market,result,flush=True)
+                db.execute("""UPDATE active_v21_observations SET resolved=?,pnl=(side=?)*10000-price-entry_fee
+                    WHERE market=? AND closes<=? AND resolved IS NULL""",(now,side,market,now))
+                print("V19/V21 round finalized",market,result,flush=True)
 
-    def equity_curve(self,lane,closed,total):
+    def equity_curve(self,lane,closed,total,version=None):
         """Historical realized results, independent of open paper positions."""
         key=(closed,total)
-        cached=self.equity_cache.get(lane)
+        cache_key=(lane,version)
+        cached=self.equity_cache.get(cache_key)
         if cached and cached[0]==key:
             return cached[1]
         stride=max(1,math.ceil(closed/160))
@@ -336,16 +379,17 @@ class ActiveRound:
             for n,pnl in self.db.execute("""WITH ledger AS (
                 SELECT row_number() OVER (ORDER BY exited,id) n,
                        sum(pnl) OVER (ORDER BY exited,id ROWS UNBOUNDED PRECEDING) total
-                FROM active_v19 WHERE lane=? AND pnl IS NOT NULL)
-                SELECT n,total FROM ledger WHERE n%?=0 OR n=? ORDER BY n""",(lane,stride,closed)):
+                FROM active_v19 WHERE lane=? AND pnl IS NOT NULL AND (? IS NULL OR policy_version=?))
+                SELECT n,total FROM ledger WHERE n%?=0 OR n=? ORDER BY n""",(lane,version,version,stride,closed)):
                 points.append([n,pnl/10000])
-        self.equity_cache[lane]=(key,points)
+        self.equity_cache[cache_key]=(key,points)
         return points
 
     def report(self,market,book):
         db=self.db
         lanes={}
         equity={}
+        version_equity={}
         for lane in LANES:
             n,w,net,avg,m,paired,hold,managed,exploration,total,losses_all,flat_all=db.execute("""SELECT count(pnl),
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl),0),avg(min(exited,closes)-entered),count(DISTINCT market),
@@ -372,20 +416,27 @@ class ActiveRound:
             new_closed,new_wins,new_net,new_hold,new_managed=db.execute("""SELECT count(pnl),
                 coalesce(sum(pnl>0),0),coalesce(sum(pnl),0),coalesce(sum(exit_policy='hold'),0),
                 coalesce(sum(exit_policy='managed'),0) FROM active_v19 WHERE lane=? AND policy_version=?""",
-                (lane,VERSION)).fetchone()
+                (lane,self.version)).fetchone()
             sized_closed,sized_net,sized_spent,sized_one,sized_two,sized_five=db.execute("""SELECT
                 count(pnl),coalesce(sum(CASE WHEN pnl IS NOT NULL THEN paper_stake*1.0*pnl/(price+entry_fee) END),0),
                 coalesce(sum(CASE WHEN pnl IS NOT NULL THEN paper_stake END),0),
                 coalesce(sum(paper_stake=1),0),coalesce(sum(paper_stake=2),0),coalesce(sum(paper_stake=5),0)
                 FROM active_v19 WHERE lane=? AND paper_stake IS NOT NULL AND price+entry_fee>0""",(lane,)).fetchone()
+            research=entry_learning.stats(db,lane)
+            research["net"]/=10000
+            observation=db.execute("""SELECT decision,side,kind,evidence_markets FROM active_v21_observations
+                WHERE lane=? AND market=? ORDER BY entered DESC LIMIT 1""",(lane,market)).fetchone()
+            research["current"]=dict(observation) if observation else None
             equity[lane]=self.equity_curve(lane,n,net)
+            version_equity[lane]=self.equity_curve(lane,new_closed,new_net,self.version)
             lanes[lane]=dict(closed=n,wins=w,losses=losses_all,flat=flat_all,total=total,open=total-n,net=net/10000,avg_seconds=avg,markets=m,paired=paired,
                              hold=hold/10000,managed=managed/10000,exploration=exploration,
                              state=self.states.get(lane,"Checking fresh prices"),trade=trade,round_entries=count,
                              learning=self.learning.get(lane),
                              sized=dict(closed=sized_closed,net=sized_net,spent=sized_spent,
                                         one=sized_one,two=sized_two,five=sized_five),
-                             adaptive=dict(closed=new_closed,wins=new_wins,net=new_net/10000,hold=new_hold,managed=new_managed),
+                             research=research,replay=self.replay.get(lane),
+                             adaptive=dict(version=self.version,closed=new_closed,wins=new_wins,net=new_net/10000,hold=new_hold,managed=new_managed),
                              window=dict(entries=count,closed=closed,wins=wins,losses=losses,
                                          flat=flat,net=net_now/10000,open=open_now))
         # Bounded view of the recorded ledger. No model votes or recommendations.
@@ -401,4 +452,4 @@ class ActiveRound:
                                pnl=r["pnl"]/10000 if closed else None,
                                side=r["side"],reason=r["exit_reason"] if closed else None,entry_reason=r["entry_reason"],
                                policy_version=r["policy_version"],exit_policy=r["exit_policy"],entry_policy=r["entry_policy"]))
-        return dict(lanes=lanes,market=market,recent=recent,equity=equity)
+        return dict(lanes=lanes,market=market,recent=recent,equity=equity,version_equity=version_equity)
