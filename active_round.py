@@ -5,6 +5,7 @@ import statistics
 
 import traders
 import entry_learning
+import paper_sizing
 import research_team
 from execution_adapter import EXECUTOR
 from scalps import LANES, _valid, _sale
@@ -140,6 +141,7 @@ class ActiveRound:
                 db.execute("ALTER TABLE active_v19 ADD COLUMN size_reason TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS active_v19_policy ON active_v19(lane,exit_policy,closes)")
             entry_learning.setup(db)
+            paper_sizing.setup(db)
         self.brain=research_team.ResearchTeam(db)
         print(self.version+" adaptive paper rounds initialized",flush=True)
 
@@ -317,6 +319,15 @@ class ActiveRound:
                         (lane,market,kind,closes,entered,side,price,entry_fee,decision,evidence_markets)
                         VALUES(?,?,?,?,?,?,?,?,?,?)""",
                         (lane,market,kind,tick["closes"],at,side,price,fee,decision,stats["markets"]))
+                    if cur.rowcount:
+                        db.execute("SAVEPOINT sizing_capture")
+                        try:
+                            paper_sizing.capture(db,tick,lane,kind,side,price,fee)
+                        except Exception as exc:
+                            db.execute("ROLLBACK TO sizing_capture")
+                            print("Sizing study capture paused",type(exc).__name__,flush=True)
+                        finally:
+                            db.execute("RELEASE sizing_capture")
                     if not cur.rowcount or decision!="qualified":
                         self.states[lane]="Research only · "+decision if decision!="research only" else "Research only · exploratory signal"
                         continue
@@ -472,4 +483,9 @@ class ActiveRound:
                                pnl=r["pnl"]/10000 if closed else None,
                                side=r["side"],reason=r["exit_reason"] if closed else None,entry_reason=r["entry_reason"],
                                policy_version=r["policy_version"],exit_policy=r["exit_policy"],entry_policy=r["entry_policy"]))
-        return dict(lanes=lanes,market=market,recent=recent,research_recent=entry_learning.receipts(db,market),research_equity=research_equity,equity=equity,version_equity=version_equity,brain=self.brain.report())
+        research_recent=entry_learning.receipts(db,market)
+        for record in research_recent+[r for r in recent if r["policy_version"]=="V21"]:
+            trial=paper_sizing.receipt(db,record["lane"],record["market"],record["kind"])
+            if trial is not None:
+                record["sizing_trial"]=trial
+        return dict(lanes=lanes,market=market,recent=recent,research_recent=research_recent,paper_sizing=paper_sizing.report(db),research_equity=research_equity,equity=equity,version_equity=version_equity,brain=self.brain.report())

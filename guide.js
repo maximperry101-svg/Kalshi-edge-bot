@@ -492,7 +492,16 @@ if(typeof document!=='undefined') (()=>{
   const time=showLane?new Date(q.entered*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})+' · '+et(q.entered):et(q.entered);
   const fill='Buy '+cents(q.price)+(closed&&num(q.exit_price)?' · '+(q.reason==='Official settlement'?'Payout ':'Sell ')+cents(q.exit_price):'');
   sub(card,fill+' · '+time+' ET');
+  if(q.sizing_trial){
+   const t=q.sizing_trial,v=t.variable;
+   sub(card,t.budget?'Sizing trial · '+fmt(v.paid)+' paid'+(closed?' · '+fmt(v.net,true)+' net':''):'Sizing trial · observe only');
+  }
   const detail=studyDetails('trade-'+q.id,'Details');
+  if(q.sizing_trial){
+   const t=q.sizing_trial,v=t.variable;
+   sub(detail,'Sizing trial: $'+t.budget+' budget · '+v.quantity+' contracts · '+t.samples+' prior markets · '+t.reason);
+   if(closed)sub(detail,'Trial payout '+fmt(v.payout)+' · fixed-control net '+fmt(t.fixed.net,true));
+  }
   paperAmounts(detail,q,closed);
   sub(detail,et(q.entered,true)+' ET · '+(q.kind==='exploration'?'Exploratory':'Strict setup'));
   if(q.entry_reason)sub(detail,'Entry: '+q.entry_reason);
@@ -621,6 +630,21 @@ if(typeof document!=='undefined') (()=>{
     if(x.suppress_exploration)sub(detail,'Exploration restricted: both exit methods historically lost; small paper control sample remains.');
    }
    card.append(detail);host.append(card);
+  }
+  if(a.paper_sizing){
+   const p=a.paper_sizing,o=p.overall,panel=el('div','','study-trade performance-tile');
+   panel.append(el('h3','Variable sizing trial','group-title'));
+   sub(panel,o.settled+' settled · '+o.pending+' tracking · paper only');
+   row(panel,'Fixed $1 control',o.settled?dollars(o.fixed.net):'Waiting',color(o.fixed.net),'detail');
+   row(panel,'Variable $0 / $1 / $2 / $5',o.settled?dollars(o.variable.net):'Waiting',color(o.variable.net),'detail');
+   const more=studyDetails('sizing-trial','Details');
+   sub(more,'Matched first signals only · whole contracts · $5 shared round budget · modeled costs.');
+   for(const k of lanes){
+    const l=p.lanes[k];if(!l)continue;
+    row(more,names[k],l.settled?dollars(l.variable.net)+' / '+dollars(l.fixed.net):'Waiting','','detail');
+    sub(more,'Variable / fixed · '+l.sizes['0']+' skipped · '+l.sizes['1']+' × $1 · '+l.sizes['2']+' × $2 · '+l.sizes['5']+' × $5');
+   }
+   panel.append(more);host.append(panel);
   }
   const scored=Live.activeScores(a);
   if(scored&&a.version_equity&&lanes.every(k=>a.lanes[k]?.adaptive?.version==='V21')){

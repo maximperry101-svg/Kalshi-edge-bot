@@ -314,3 +314,13 @@ samples, statistical significance or live profitability. No policy is promoted
 automatically. The existing settlement worker resolves observations using official
 results, including research-only markets; no separate polling service or API key.
 The new aggregate dashboard is under Performance → V22 Research Team.
+
+### S1 paper sizing trial
+The first observed candidate per lane and market is recorded in a separate forward-only
+ledger. A fixed $1 budget control uses the exact same entry and official settlement as
+the variable $0/$1/$2/$5 budget. Whole contracts are rounded down using modeled
+all-in per-contract cost; actual spend may be less than budget. Prior settled V21
+observations are partitioned chronologically by lane, signal type, direction and price
+band. Insufficient history uses a $1 paper control; mature negative or unvalidated
+signals use $0; stronger validated setups may use $2 or $5. All variable budgets share
+a $5 round cap. No resetting, backfill, live orders, or change to existing study rules.
