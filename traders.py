@@ -23,10 +23,11 @@ def start(db, now):
     return tuple(db.execute("SELECT started,cutoff FROM styles_start WHERE version=1").fetchone())
 
 
-def breakout(history, opened, at, target, spot, hour_move=0):
-    if at < opened+300:
-        return None,"Building the first 5m range"
-    if at >= opened+600:
+def breakout(history, opened, at, target, spot, hour_move=0, *, late=False):
+    start,end = (600,630) if late else (300,600)
+    if at < opened+start:
+        return None,"Waiting for five minutes left" if late else "Building the first 5m range"
+    if at >= opened+end:
         return None,"Breakout window closed"
     points = [(t,p) for t,p,*_ in history if opened <= t < opened+300]
     if (len(points)<40 or points[0][0]-opened>10 or opened+300-points[-1][0]>10

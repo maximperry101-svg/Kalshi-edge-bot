@@ -659,6 +659,31 @@ if(typeof document!=='undefined') (()=>{
   if(q.current.length)for(const r of q.current)host.append(featuredReceipt(r,current));
   else if(!q.pending.length)sub(host,'No strict Breakout entry recorded this round.');
   for(const r of q.pending)host.append(featuredReceipt(r,false,true));
+  const late=d?.late_breakout;
+  if(late){
+   const panel=el('div','','featured-ticket'),r=current&&late.market===market?late.current:null;
+   panel.append(el('h3','Breakout · Final 5 minutes'));
+   sub(panel,'Separate paper experiment · same opening range rules');
+   if(r){
+    const status=r.side?(r.outcome?(r.net>0?'WON':'LOST'):'PAPER HOLD '+r.side):'PASS';
+    row(panel,'Checkpoint',status,r.side?dir(r.side):'','detail');
+    row(panel,'Recorded',et(r.observed,true)+' ET','','detail');
+    if(r.side){
+     row(panel,'Buy price',cents(r.ask/10000),'','detail');
+     row(panel,'Paid incl. costs',cash(r.cost/10000),'','detail');
+     if(r.early_side)row(panel,'Original direction',r.early_side,dir(r.early_side),'detail');
+     row(panel,'Net at settlement',r.net===null?'Waiting':dollars(r.net),color(r.net),'detail');
+    }else sub(panel,r.reason);
+   }else sub(panel,current?late.state:'Feed paused · no current decision');
+   if(late.latest&&(!r||late.latest.market!==r.market)){
+    const x=late.latest;
+    row(panel,'Last checkpoint',et(x.observed,true)+' ET · '+(x.side||'PASS'),x.side?dir(x.side):'','detail');
+    if(x.net!==null)row(panel,'Last net',dollars(x.net),color(x.net),'detail');
+   }
+   sub(panel,late.trades+' settled paper trades · '+late.wins+' won · '+dollars(late.net));
+   if(late.paired)row(panel,'Matched rounds ('+late.paired+') · original / late',dollars(late.early_net)+' / '+dollars(late.late_net),'','detail');
+   host.append(panel);
+  }
   const recent=$('featuredRecent');recent.replaceChildren();
   recent.append(el('h2','Recent Breakout trades','group-title'));
   sub(recent,'Previous rounds · original strict ledger');

@@ -23,6 +23,7 @@ import forward_lab
 import ev_shadow
 import active_round
 import breakout_lab
+import late_breakout
 import opening
 import paper_lab
 import scalps
@@ -122,12 +123,14 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now)
     if not valid:
         data["entry_ready"]=False
+        if data.get("late_breakout"):
+            data["late_breakout"]=dict(data["late_breakout"],state="Feed paused",market=None,current=None)
         if data.get("active_round"):
             data["active_round"]=dict(data["active_round"],market=None,lanes={k:dict(a,trade=None,state="Feed paused",round_entries=0) for k,a in data["active_round"]["lanes"].items()})
         if (data.get("active_round") or {}).get("position_lab"):
@@ -222,6 +225,7 @@ class Engine:
             print("Trial unavailable", type(exc).__name__, flush=True)
         self.active_round = active_round.ActiveRound(db) if active else None
         self.breakout_lab = breakout_lab.BreakoutLab(db,self.style_cutoff) if active else None
+        self.late_breakout = late_breakout.LateBreakout(db,self.style_cutoff) if active else None
         self.next_final = 0
         self.archive,self.earlier,self.previous_model = historical(old,feed)
         self.model = baseline.training(db)
@@ -244,6 +248,9 @@ class Engine:
                 self.lab = None
         if self.active_round:
             self.active_round.settle(self.feed,now)
+        if self.late_breakout:
+            try:self.late_breakout.settle(self.feed,now)
+            except Exception as exc:print("Late Breakout settlement paused",type(exc).__name__,flush=True)
         self.paired = team.paired(self.db)
         self.style_pairs = team.paired(self.db,self.style_cutoff)
         self.current_pairs = team.paired(self.db,self.cutoff)
@@ -272,6 +279,7 @@ class Engine:
                     if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
         data["active_round"] = self.active_round.report(ticker,book) if self.active_round else None
         data["breakout_lab"] = self.breakout_lab.report() if self.breakout_lab else None
+        data["late_breakout"] = self.late_breakout.report(ticker) if self.late_breakout else None
         data["dip_test"] = traders.dips(self.db)
         data["standings"] = traders.standings(self.db,now)
         return data
@@ -323,6 +331,11 @@ class Engine:
                 except Exception as exc:
                     self.breakout_lab.reset()
                     print("Breakout research paused",type(exc).__name__,flush=True)
+            if self.late_breakout:
+                try:self.late_breakout.step(tick,self.team.data,book,bars,self.entry_ready and clock()-bt<=4)
+                except Exception as exc:
+                    self.late_breakout.reset()
+                    print("Late Breakout paused",type(exc).__name__,flush=True)
             if self.shadow:
                 try:
                     self.shadow.offer(tick,book,votes,self.entry_ready,bt)
@@ -360,6 +373,8 @@ class Engine:
             self.active_round.reset()
         if self.breakout_lab:
             self.breakout_lab.reset()
+        if self.late_breakout:
+            self.late_breakout.reset()
         opening.quorum = None
         if self.shadow:
             self.shadow.reset=True
