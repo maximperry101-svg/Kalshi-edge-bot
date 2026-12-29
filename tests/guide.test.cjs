@@ -248,3 +248,17 @@ test('featured tape keeps only original strict Breakout, separates pending and p
  assert.deepEqual(rows.pending.map(x=>x.id),[10,7]);
  assert.equal(Live.paperCashflows(d.scalps.featured[0],false).paid,.725);
 });
+test('late receipt reuses original accounting and settlement format without fabricating a first quote',()=>{
+ const r={market:'A',side:'DOWN',observed:603,closes:900,ask:6000,fill:6100,cost:6267,entry_fee:167,mark:-.12,reason:'Breakout'};
+ const q=Live.lateReceipt(r);
+ assert.equal(q.ask,.6);assert.equal(q.price,.61);assert.equal(q.mark,-.12);
+ assert.equal(Live.closedPaper(q),false);assert.equal(q.signal,undefined);
+ assert.ok(Math.abs(Live.paperCashflows(q,false).paid-.6267)<1e-9);
+ const win=Live.lateReceipt({...r,outcome:'DOWN',resolved:901,net:.3733});
+ assert.equal(Live.closedPaper(win),true);assert.equal(win.mark,null);
+ assert.equal(win.reason,'Official settlement');assert.equal(win.exit_price,1);
+ assert.equal(Live.paperOutcome(win.pnl),'WON');
+ const loss=Live.lateReceipt({...r,outcome:'UP',resolved:901,net:-.6267});
+ assert.equal(loss.exit_price,0);assert.equal(Live.paperOutcome(loss.pnl),'LOST');
+ assert.equal(Live.lateReceipt({...r,side:null}),null);
+});

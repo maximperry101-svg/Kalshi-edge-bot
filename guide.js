@@ -187,6 +187,15 @@ const Live = (() => {
    history:records.filter(q=>q.market!==market&&closedPaper(q)).sort((a,b)=>b.exited-a.exited),
    pending:records.filter(q=>q.market!==market&&!closedPaper(q))};
  }
+ function lateReceipt(r){
+  if(!r||!['UP','DOWN'].includes(r.side)||![r.observed,r.closes,r.ask,r.fill,r.entry_fee,r.cost].every(num))return null;
+  const closed=['UP','DOWN'].includes(r.outcome)&&num(r.resolved)&&num(r.net);
+  return {side:r.side,market:r.market,entered:r.observed,closes:r.closes,ask:r.ask/10000,
+   price:r.fill/10000,entry_fee:r.entry_fee/10000,mark:!closed&&num(r.mark)?r.mark:null,
+   exited:closed?r.resolved:null,pnl:closed?r.net:null,
+   exit_price:closed?Number(r.side===r.outcome):null,exit_fee:closed?0:null,
+   reason:closed?'Official settlement':r.reason,late:true};
+ }
  function windowResults(d,lane){
   const t=d?.last_tick;
   const completed=currentTrades(d).filter(q=>q.lane===lane&&num(q.exited)&&q.exited>=q.entered&&q.exited<=t.at&&num(q.pnl)).sort((a,b)=>a.exited-b.exited);
@@ -213,7 +222,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,lateReceipt,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -625,7 +634,7 @@ if(typeof document!=='undefined') (()=>{
    row(data,'Scheduled market close',stamp(q.closes),'','detail');
    if(num(cf.paid))row(data,'If right at settlement',money(1-cf.paid,true),'up','detail');
    if(num(cf.paid))row(data,'If wrong at settlement',money(-cf.paid,true),'down','detail');
-   sub(data,prior?'Market ended · waiting for official settlement':current?'Original strict rule holds to official settlement.':'Feed paused · not a current quote.');
+   sub(data,prior?'Market ended · waiting for official settlement':current?(q.late?'Final-five-minute paper rule holds to official settlement.':'Original strict rule holds to official settlement.'):'Feed paused · not a current quote.');
   }
   card.append(data);
   return card;
@@ -661,26 +670,28 @@ if(typeof document!=='undefined') (()=>{
   for(const r of q.pending)host.append(featuredReceipt(r,false,true));
   const late=d?.late_breakout;
   if(late){
-   const panel=el('div','','featured-ticket'),r=current&&late.market===market?late.current:null;
-   panel.append(el('h3','Breakout · Final 5 minutes'));
-   sub(panel,'Separate paper experiment · same opening range rules');
-   if(r){
-    const status=r.side?(r.outcome?(r.net>0?'WON':'LOST'):'PAPER HOLD '+r.side):'PASS';
-    row(panel,'Checkpoint',status,r.side?dir(r.side):'','detail');
-    row(panel,'Recorded',et(r.observed,true)+' ET','','detail');
-    if(r.side){
-     row(panel,'Buy price',cents(r.ask/10000),'','detail');
-     row(panel,'Paid incl. costs',cash(r.cost/10000),'','detail');
-     if(r.early_side)row(panel,'Original direction',r.early_side,dir(r.early_side),'detail');
-     row(panel,'Net at settlement',r.net===null?'Waiting':dollars(r.net),color(r.net),'detail');
-    }else sub(panel,r.reason);
-   }else sub(panel,current?late.state:'Feed paused · no current decision');
-   if(late.latest&&(!r||late.latest.market!==r.market)){
-    const x=late.latest;
-    row(panel,'Last checkpoint',et(x.observed,true)+' ET · '+(x.side||'PASS'),x.side?dir(x.side):'','detail');
-    if(x.net!==null)row(panel,'Last net',dollars(x.net),color(x.net),'detail');
+   const panel=el('section','','featured-status'),r=current&&late.market===market?late.current:null;
+   panel.append(el('h2','Breakout · Final 5 minutes','featured-title'));
+   sub(panel,'Paper only · same opening-range rules');
+   const scoreGrid=el('div','','featured-stats');
+   for(const [label,v,tone] of [['Win rate',late.trades?pc(late.wins/late.trades):'—',''],['Total net',late.trades?dollars(late.net):'—',color(late.net)],['Closed trades',String(late.trades),'']]){
+    const cell=el('div','','featured-metric');cell.append(el('small',label),el('b',v,tone));scoreGrid.append(cell);
    }
-   sub(panel,late.trades+' settled paper trades · '+late.wins+' won · '+dollars(late.net));
+   panel.append(scoreGrid);
+   sub(panel,late.wins+' won · '+(late.trades-late.wins)+' lost · after modeled costs');
+   const ticket=Live.lateReceipt(r);
+   const action=ticket?(Live.closedPaper(ticket)?'Trade complete':'Holding '+ticket.side):r?'Passed this round':current?late.state:'Data paused';
+   panel.append(el('div',action,'featured-action'));
+   if(r&&!ticket)sub(panel,r.reason);
+   if(ticket){
+    panel.append(featuredReceipt(ticket,current));
+   }else{
+    const last=late.latest_trade||late.latest,old=Live.lateReceipt(last);
+    if(old){
+     sub(panel,'Last recorded late trade');
+     panel.append(featuredReceipt(old,false,!Live.closedPaper(old)&&timestamp()>=old.closes));
+    }
+   }
    if(late.paired)row(panel,'Matched rounds ('+late.paired+') · original / late',dollars(late.early_net)+' / '+dollars(late.late_net),'','detail');
    host.append(panel);
   }

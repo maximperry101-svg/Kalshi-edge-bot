@@ -130,7 +130,9 @@ def export(detail, now):
     if not valid:
         data["entry_ready"]=False
         if data.get("late_breakout"):
-            data["late_breakout"]=dict(data["late_breakout"],state="Feed paused",market=None,current=None)
+            late=data["late_breakout"]
+            data["late_breakout"]=dict(late,state="Feed paused",market=None,current=None,
+                **{k:dict(late[k],mark=None) if late.get(k) else None for k in ("latest","latest_trade")})
         if data.get("active_round"):
             data["active_round"]=dict(data["active_round"],market=None,lanes={k:dict(a,trade=None,state="Feed paused",round_entries=0) for k,a in data["active_round"]["lanes"].items()})
         if (data.get("active_round") or {}).get("position_lab"):
@@ -279,7 +281,7 @@ class Engine:
                     if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
         data["active_round"] = self.active_round.report(ticker,book) if self.active_round else None
         data["breakout_lab"] = self.breakout_lab.report() if self.breakout_lab else None
-        data["late_breakout"] = self.late_breakout.report(ticker) if self.late_breakout else None
+        data["late_breakout"] = self.late_breakout.report(ticker,book) if self.late_breakout else None
         data["dip_test"] = traders.dips(self.db)
         data["standings"] = traders.standings(self.db,now)
         return data

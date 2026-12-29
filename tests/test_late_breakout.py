@@ -67,3 +67,19 @@ class LateTests(unittest.TestCase):
         r=self.step(603,book=book)["current"]
         self.assertIsNone(r["side"])
         self.assertEqual(r["reason"],"Quote outside strict fill rules")
+
+    def test_receipt_uses_modeled_fill_fee_and_current_mark_only(self):
+        self.step(600)
+        self.step(603)
+        r=self.lab.report("KXBTC15M-A",self.book)["current"]
+        self.assertEqual(r["fill"],r["ask"]+scalps.SLIP)
+        self.assertEqual(r["entry_fee"],scalps.fee(r["fill"]))
+        self.assertEqual(r["cost"],r["fill"]+r["entry_fee"])
+        self.assertAlmostEqual(r["mark"],scalps._sale(dict(side=r["side"],price=r["fill"],entry_fee=r["entry_fee"]),self.book)[3]/10000)
+        self.assertIsNone(self.lab.report("next",self.book)["latest_trade"]["mark"])
+        self.assertIsNone(self.lab.report("KXBTC15M-A")["current"]["mark"])
+        feed=Mock();feed.final.return_value="yes"
+        self.lab.settle(feed,901)
+        r=self.lab.report("KXBTC15M-A",self.book)["current"]
+        self.assertIsNone(r["mark"])
+        self.assertAlmostEqual(r["net"],1-r["cost"]/10000)

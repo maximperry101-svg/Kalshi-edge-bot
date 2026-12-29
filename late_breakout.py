@@ -84,7 +84,7 @@ class LateBreakout:
                 self.db.execute("""UPDATE late_breakout_l1 SET outcome=?,resolved=?
                     WHERE market=? AND outcome IS NULL""",("UP" if result=="yes" else "DOWN",now,market))
 
-    def report(self, market):
+    def report(self, market, book=None):
         rows = self.db.execute("""SELECT l.*,s.side AS early_side,s.pnl AS early_net
             FROM late_breakout_l1 l LEFT JOIN scalps s ON s.id=(
                 SELECT s2.id FROM scalps s2 JOIN styles_v1 v ON v.trade=s2.id
@@ -94,6 +94,13 @@ class LateBreakout:
         def record(r):
             d=dict(r)
             d["net"]=net(r)/10000 if r["outcome"] is not None and r["side"] else None
+            d["fill"]=r["ask"]+scalps.SLIP if r["side"] else None
+            d["entry_fee"]=r["cost"]-d["fill"] if r["side"] else None
+            d["mark"]=None
+            if r["side"] and r["outcome"] is None and r["market"]==market and scalps._valid(book):
+                sale=scalps._sale(dict(side=r["side"],price=d["fill"],entry_fee=d["entry_fee"]),book)
+                if sale is not None:
+                    d["mark"]=sale[3]/10000
             return d
         def net(r):
             return (10000*int(r["side"]==r["outcome"])-r["cost"]) if r["side"] else 0
@@ -102,7 +109,8 @@ class LateBreakout:
         paired=[r for r in settled if r["early_net"] is not None]
         return dict(version="L1",state=self.state,market=market,
                     current=next((record(r) for r in rows if r["market"]==market),None),
-                    latest=record(rows[0]) if rows else None,settled=len(settled),
+                    latest=record(rows[0]) if rows else None,
+                    latest_trade=next((record(r) for r in rows if r["side"]),None),settled=len(settled),
                     trades=len(trades),wins=sum(net(r)>0 for r in trades),
                     net=sum(map(net,trades))/10000,paired=len(paired),
                     early_net=sum(r["early_net"] for r in paired)/10000,
