@@ -218,3 +218,19 @@ test('research receipts keep current tracking and settled past results separate'
  assert.equal(Live.activeRecords(a).length,0);
  assert.equal(Live.compactTrade(old,true).amounts.received,1);
 });
+test('strict round receipts preserve completed trades and separate the current-era history',()=>{
+ const d=packet(),market=d.last_tick.market;
+ d.styles={after_id:3};
+ const q=(id,market,exited,pnl)=>({id,market,lane:'trend',side:'UP',entered:1030,price:.5,entry_fee:.02,exited,pnl});
+ d.scalps.recent=[q(7,market,1050,.48),q(6,market,null,null),q(5,'OLD',1040,-.52),q(4,'OLD',null,null),q(3,'OLD',1040,.48)];
+ d.scalps.recent[0].reason='Final UP';
+ let r=Live.strictRecords(d,market);
+ assert.deepEqual(r.current.map(q=>q.id),[7,6]);
+ assert.equal(r.current[0].reason,'Official settlement');
+ assert.equal(d.scalps.recent[0].reason,'Final UP');
+ assert.deepEqual(r.history.map(q=>q.id),[5]);
+ assert.deepEqual(r.pending.map(q=>q.id),[4]);
+ r=Live.strictRecords(d,'NEXT');
+ assert.deepEqual(r.history.map(q=>q.id),[7,5]);
+ assert.deepEqual(r.pending.map(q=>q.id),[6,4]);
+});
