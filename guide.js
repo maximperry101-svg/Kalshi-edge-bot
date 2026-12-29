@@ -1095,7 +1095,7 @@ if(typeof document!=='undefined') (()=>{
   const c=new AbortController();request=c;
   const start=performance.now(),timeout=setTimeout(()=>c.abort(),4400);
   try{
-   const res=await fetch(api+'/guide.json',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:c.signal});
+   const res=await fetch(api+'/guide.json',{cache:'no-store',credentials:'same-origin',referrerPolicy:'no-referrer',signal:c.signal});
    if(!res.ok)throw Error('Feed unavailable · retrying');
    const d=await res.json();
    if(c!==request)return;

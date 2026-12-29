@@ -2,6 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import base64
+import hashlib
 import hmac
 import math
 import os
@@ -152,6 +154,28 @@ def export(detail, now):
     return data
 
 
+def access_policy(path, authorization, *, dashboard_hash, admin_token, reviewer=False):
+    """Return (allowed, challenge, private). The health probe has no trading data."""
+    if path == "/healthz":
+        return True, None, False
+    admin_route = path in ("/status", "/status.json") or (path == "/" and reviewer)
+    scheme, _, value = authorization.partition(" ")
+    basic_ok = False
+    if dashboard_hash and scheme.lower() == "basic":
+        try:
+            raw = base64.b64decode(value, validate=True)
+            basic_ok = hmac.compare_digest(hashlib.sha256(raw).hexdigest(), dashboard_hash)
+        except (ValueError, UnicodeError):
+            pass
+    bearer_ok = bool(admin_token and admin_route and scheme.lower() == "bearer" and
+                     hmac.compare_digest(value.encode(), admin_token.encode()))
+    if dashboard_hash:
+        return basic_ok or bearer_ok, 'Basic realm="Edge private dashboard", charset="UTF-8"', True
+    if admin_token and admin_route:
+        return bearer_ok, "Bearer", True
+    return True, None, admin_route
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
@@ -160,11 +184,14 @@ class H(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.rstrip("/") or "/"
         status = 200
         content_type = "application/json"
+        dashboard_hash = os.getenv("EDGE_ACCESS_HASH", "")
+        private, challenge = bool(dashboard_hash), None
         try:
-            token = os.getenv("ADMIN_TOKEN")
-            private = path in ("/status","/status.json") or (path == "/" and legacy.WATCH_URL)
-            if token and private and not hmac.compare_digest(
-                    self.headers.get("Authorization","").encode(), ("Bearer "+token).encode()):
+            allowed, challenge, private = access_policy(
+                path, self.headers.get("Authorization", ""),
+                dashboard_hash=dashboard_hash, admin_token=os.getenv("ADMIN_TOKEN", ""),
+                reviewer=bool(legacy.WATCH_URL))
+            if not allowed:
                 status, body = 401, b'{"error":"Unauthorized"}'
             elif path == "/opening.json":
                 view = export(False,time.time()) if not legacy.WATCH_URL else {}
@@ -182,9 +209,12 @@ class H(BaseHTTPRequestHandler):
                 body = json.dumps(export(path!="/guide.json",time.time()),separators=(",",":"),
                                   allow_nan=False).encode()
             elif path == "/healthz":
-                d = export(False,time.time())
-                body = json.dumps(dict(mode="paper",build=BUILD,updated=d.get("updated"),
-                                       fresh=d.get("fresh",False),role=d.get("role","primary"))).encode()
+                if dashboard_hash:
+                    body = b'{"ok":true}'
+                else:
+                    d = export(False,time.time())
+                    body = json.dumps(dict(mode="paper",build=BUILD,updated=d.get("updated"),
+                                           fresh=d.get("fresh",False),role=d.get("role","primary"))).encode()
             else:
                 status, body = 404,b'{"error":"Unknown path"}'
         except Exception as exc:
@@ -195,10 +225,12 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store")
         if status == 401:
-            self.send_header("WWW-Authenticate","Bearer")
-        elif not private:
+            self.send_header("WWW-Authenticate",challenge)
+        elif not private and not dashboard_hash:
             self.send_header("Access-Control-Allow-Origin","*")
         self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Referrer-Policy","no-referrer")
         self.send_header("X-Robots-Tag","noindex, nofollow")
         self.end_headers()
         try:

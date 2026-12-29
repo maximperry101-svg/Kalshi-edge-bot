@@ -275,3 +275,48 @@ class FeedTests(TestCase):
             for data in ([],[market(),market()],[market(target=None)],[market((A,T,T+800))]):
                 with patch.object(f,"discover",return_value=data), self.assertRaises(live_feed.Waiting):
                     f.active()
+
+
+class PrivateDashboardTests(TestCase):
+    def test_http_auth_boundary(self):
+        import base64
+        import hashlib
+        import os
+        import threading
+        from http.client import HTTPConnection
+        from http.server import ThreadingHTTPServer
+        basic = "Basic " + base64.b64encode(b"edge:test-password").decode()
+        secret = hashlib.sha256(b"edge:test-password").hexdigest()
+        token = "observer-test-token"
+        server = ThreadingHTTPServer(("127.0.0.1", 0), guide.H)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        def get(path, auth=None):
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            try:
+                conn.request("GET", path, headers={"Authorization": auth} if auth else {})
+                r = conn.getresponse()
+                return r.status, dict(r.getheaders()), r.read()
+            finally:
+                conn.close()
+        with patch.dict(os.environ, {"EDGE_ACCESS_HASH": secret, "ADMIN_TOKEN": token}), patch.object(guide.legacy, "WATCH_URL", ""):
+            for path in ("/", "/guide", "/guide/", "/guide.json?x=1", "/opening", "/opening.json", "/guide.js", "/guide.css", "/status", "/status.json", "/unknown"):
+                status, headers, body = get(path)
+                self.assertEqual(status, 401, path)
+                self.assertTrue(headers["WWW-Authenticate"].startswith("Basic "))
+                self.assertNotIn("Access-Control-Allow-Origin", headers)
+                self.assertEqual(json.loads(body), {"error":"Unauthorized"})
+            self.assertEqual(get("/healthz")[2], b'{"ok":true}')
+            for path in ("/guide", "/guide.js", "/guide.css", "/guide.json", "/opening.json", "/status"):
+                self.assertEqual(get(path, basic)[0], 200, path)
+                self.assertNotIn("Access-Control-Allow-Origin", get(path, basic)[1])
+            self.assertEqual(get("/status", "Bearer " + token)[0], 200)
+            self.assertEqual(get("/guide.json", "Bearer " + token)[0], 401)
+            self.assertEqual(get("/guide", "Basic bad!")[0], 401)
+            self.assertEqual(get("/guide", basic + "bad")[0], 401)
+        with patch.dict(os.environ, {"EDGE_ACCESS_HASH":"", "ADMIN_TOKEN":token}):
+            self.assertEqual(get("/guide")[0], 200)
+            self.assertEqual(get("/status")[0], 401)
+            self.assertEqual(get("/status", "Bearer " + token)[0], 200)
