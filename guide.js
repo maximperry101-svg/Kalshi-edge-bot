@@ -233,7 +233,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'consensus',historyType:'strict',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set()};
+ const state={asset:'BTC',lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'consensus',historyType:'strict',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -570,6 +570,14 @@ if(typeof document!=='undefined') (()=>{
   }
   host.append(grid);
   equity(host,scored.scalps,'Strict cumulative net');
+  const teams=el('div','','study-trade');
+  teams.append(el('h3','Breakout team comparison','minor-title'));
+  sub(teams,'Separate one-contract paper results · no pooled balances');
+  const late=d?.late_breakout;
+  const all=[['BTC Early',scored.scalps.lanes.consensus],['BTC Late',late?{closed:late.trades,wins:late.wins,losses:late.trades-late.wins,flat:0,pnl:late.net}:null]];
+  for(const asset of ['ETH','SOL'])for(const lane of ['early','late'])all.push([asset+' '+(lane==='early'?'Early':'Late'),d?.crypto_breakout?.[asset]?.lanes?.[lane]]);
+  for(const [label,score] of all){const q=Live.laneScore(score);row(teams,label,q.closed?pc(q.rate)+' · '+dollars(q.pnl)+' · '+q.closed+' trades':'No closed trades',color(q.pnl),'detail');}
+  host.append(teams);
   if(a?.lanes){
    const panel=studyDetails('results-other','Separate experiment results');
    sub(panel,'Not combined with strict results. Research signals are hypothetical.');
@@ -630,7 +638,7 @@ if(typeof document!=='undefined') (()=>{
    row(data,q.reason==='Official settlement'?'Result recorded at':'Sold at',stamp(q.exited),'','detail');
    sub(data,q.reason==='Official settlement'?'Held to official settlement. No early sale.':(q.reason||'Recorded exit'));
   }else{
-   if(current&&!prior)row(data,'Current sell bid',cents(q.side==='UP'?state.d?.last_tick?.yes_bid:state.d?.last_tick?.no_bid),'','detail');
+   if(current&&!prior)row(data,'Current sell bid',cents(q.asset?q.sellBid:(q.side==='UP'?state.d?.last_tick?.yes_bid:state.d?.last_tick?.no_bid)),'','detail');
    row(data,'Scheduled market close',stamp(q.closes),'','detail');
    if(num(cf.paid))row(data,'If right at settlement',money(1-cf.paid,true),'up','detail');
    if(num(cf.paid))row(data,'If wrong at settlement',money(-cf.paid,true),'down','detail');
@@ -667,7 +675,43 @@ if(typeof document!=='undefined') (()=>{
   }
   host.append(panel);
  }
+ function cryptoDashboard(host,d,asset){
+  const a=d?.crypto_breakout?.[asset],now=timestamp();
+  const fresh=!state.err&&a?.market?.startsWith('KX'+asset+'15M-')&&num(a.at)&&now-a.at>=-2&&now-a.at<=8&&num(a.end)&&now<a.end;
+  const head=el('div','','featured-status');
+  head.append(el('strong',asset+' · 15-minute market'));
+  if(fresh){row(head,'Spot / target',cash(a.spot,4)+' / '+cash(a.target,4),'','detail');sub(head,a.feeds+' spot feeds · independent paper study');}
+  else sub(head,'Waiting for verified market data');
+  host.append(head);
+  const recent=$('featuredRecent');recent.replaceChildren();
+  recent.append(el('h2','Recent '+asset+' trades','group-title'));
+  const closed=[];
+  for(const lane of ['early','late']){
+   const l=a?.lanes?.[lane],map=r=>{
+    const q=Live.lateReceipt(r);
+    return q?{...q,asset,late:lane==='late',mark:fresh?q.mark:null,sellBid:q.side==='UP'?a.yes_bid:a.no_bid}:null;
+   };
+   const ticket=fresh?map(l?.current):null,last=map(l?.latest),pending=(l?.pending||[]).map(map).filter(Boolean);
+   const records=ticket?[ticket]:[];
+   const previous=last&&Live.closedPaper(last)&&last.market!==a?.market?last:null;
+   if(!fresh&&last&&!Live.closedPaper(last)&&!pending.some(q=>q.market===last.market))pending.push(last);
+   const action=fresh?(ticket?(Live.closedPaper(ticket)?'Trade complete':'Holding '+ticket.side):(l?.state||'Waiting')):'Waiting for fresh data';
+   breakoutCard(host,{title:(lane==='early'?'Early Breakout':'Late Breakout'),subtitle:'Paper only · '+asset+' · '+(lane==='early'?'minutes 5–10':'five minutes left'),score:l,end:fresh?a.end:null,current:fresh,clockId:'alt'+lane+'Clock',action,reason:fresh?(l?.reason||action):'Last recorded trades remain visible.',records,pending,empty:'No paper entry recorded this round.',latest:previous});
+   for(const r of l?.recent||[]){const q=map(r);if(q)closed.push(q);}
+  }
+  closed.sort((x,y)=>y.exited-x.exited);
+  for(const q of closed.slice(0,5)) {const block=featuredReceipt(q,false);block.prepend(el('small',q.late?'Late Breakout':'Early Breakout','sub'));recent.append(block);}
+  if(!closed.length)sub(recent,'No settled paper trades yet.');
+ }
  function featuredDashboard(host,d,current,market){
+  const selector=el('div','','study-filters crypto-selector');
+  for(const [asset,label] of [['BTC','Bitcoin'],['ETH','Ethereum'],['SOL','Solana']]){
+   const b=el('button',label);b.type='button';b.setAttribute('aria-pressed',String(state.asset===asset));
+   b.onclick=()=>{state.asset=asset;state.key='';render();};selector.append(b);
+  }
+  host.append(selector);
+  if(state.asset!=='BTC'){cryptoDashboard(host,d,state.asset);return;}
+
   const q=Live.featuredRecords(d,market),score=Live.scores(d,false)?.scalps?.lanes?.consensus,l=d?.scalps?.lanes?.consensus;
   const end=d?.last_tick?.market===market?d.last_tick.closes:q.current[0]?.closes;
   const currentOpen=q.current.find(x=>!Live.closedPaper(x));
@@ -1045,18 +1089,25 @@ if(typeof document!=='undefined') (()=>{
   let ok=!!v.ok;
   document.body.dataset.active=ok?'yes':'no';
   document.body.dataset.view=state.activeTab;
-  $('liveMarket').hidden=$('featuredRecent').hidden=state.activeTab!=='trading';
+  $('featuredRecent').hidden=state.activeTab!=='trading';
+  $('liveMarket').hidden=state.activeTab!=='trading'||state.asset!=='BTC';
   $('strictArchive').hidden=$('notes').hidden=state.activeTab!=='research';
   const t=d?.last_tick,g=d?.guide;
   const secs=ok?Math.ceil(v.left):0;
   put('feed',ok?'Live · '+Math.max(0,Math.floor(now-t.at))+'s':err?'Paused':'Checking');
   put('clock',ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
   for(const id of ['featuredClock','lateFeaturedClock'])if($(id))put(id,ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
+  const alt=d?.crypto_breakout?.[state.asset],altOk=!err&&num(alt?.at)&&now-alt.at>=-2&&now-alt.at<=8&&num(alt.end)&&now<alt.end;
+  const altSecs=altOk?Math.ceil(alt.end-now):0;
+  const selected=state.activeTab==='trading'?state.asset:'BTC';
+  put('assetName',({BTC:'Bitcoin',ETH:'Ethereum',SOL:'Solana'})[selected]);
+  if(selected!=='BTC')put('feed',altOk?'Live · '+Math.max(0,Math.floor(now-alt.at))+'s':err?'Paused':'Checking');
+  for(const id of ['altearlyClock','altlateClock'])if($(id))put(id,altOk?pad(Math.floor(altSecs/60))+':'+pad(altSecs%60):'—:—');
   const progress=Live.activeProgress(d,ok);
   put('read',ok?'Paper engine online':'Waiting for data','');
   put('why',progress===null?'Waiting for verified active-study records.':progress+' active-study simulations recorded this window. Older strict trials are separate.');
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
-  const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,v.reason].join('/');
+  const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,state.asset,alt?.at,altOk,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;
   $('quick').hidden=true;

@@ -42,11 +42,11 @@ def epoch(value):
     return dt.timestamp()
 
 
-def active_market(markets, now):
+def active_market(markets, now, series=SERIES):
     active = []
     for m in markets:
         if (m.get("status") != "active" or m.get("market_type") != "binary"
-                or not re.fullmatch(r"KXBTC15M-[A-Z0-9-]+", m.get("ticker", ""))
+                or not re.fullmatch(re.escape(series)+r"-[A-Z0-9-]+", m.get("ticker", ""))
                 or m.get("strike_type") != "greater_or_equal"
                 or Decimal(m.get("notional_value_dollars", "0")) != 1):
             continue
@@ -89,6 +89,7 @@ def choose(quotes):
 
 
 class Quotes:
+    series = SERIES
     """Only use public market data. Reject stale HTTP snapshots for executions."""
     def __init__(self, session):
         self.session = session
@@ -129,7 +130,7 @@ class Quotes:
         return data
 
     def discover(self):
-        data = self.read("/markets", {"series_ticker": SERIES, "status": "open", "limit": 100})
+        data = self.read("/markets", {"series_ticker": self.series, "status": "open", "limit": 100})
         if data.get("cursor"):
             raise ValueError("ambiguous series listing")
         return data["markets"]

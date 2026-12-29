@@ -33,8 +33,10 @@ def compile_bars(rows, cutoff, source):
                 m15=completed(900),m30=completed(1800),h1=completed(3600))
 
 
-def fetch(cutoff):
-    for source,url in (("Kraken",KRAKEN),("Coinbase",COINBASE)):
+def fetch(cutoff, asset="BTC"):
+    kraken = KRAKEN if asset=="BTC" else KRAKEN.replace("XBTUSD",asset+"USD")
+    coinbase = COINBASE.replace("BTC-USD",asset+"-USD")
+    for source,url in (("Kraken",kraken),("Coinbase",coinbase)):
         try:
             r=cooldown.get(requests, url,timeout=(2,4),allow_redirects=False)
             r.raise_for_status()

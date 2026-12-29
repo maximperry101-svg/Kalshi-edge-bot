@@ -26,6 +26,7 @@ import ev_shadow
 import active_round
 import breakout_lab
 import late_breakout
+import crypto_breakout
 import opening
 import paper_lab
 import scalps
@@ -128,7 +129,7 @@ def export(detail, now):
                                       "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
-    data.update(fresh=valid, server_time=now)
+    data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now))
     if not valid:
         data["entry_ready"]=False
         if data.get("late_breakout"):
@@ -445,6 +446,7 @@ def main():
         print("EDGE reviewer · no local entries",flush=True)
         return review()
     print("EDGE",BUILD,"primary paper-only · /guide · /status",flush=True)
+    crypto_breakout.start(legacy.DB)
     threading.Thread(target=opening.run,args=(legacy.DB+".opening.sqlite3",),daemon=True).start()
     threading.Thread(target=background,daemon=True).start()
     audit=forecast_audit.Observer()

@@ -31,10 +31,10 @@ def check_age(headers, now):
         raise Waiting("Old spot quote")
 
 
-def spot(name, deadline):
+def spot(name, deadline, sources=SPOT):
     if not hasattr(local, "session"):
         local.session = requests.Session()
-    url, extract = SPOT[name]
+    url, extract = sources[name]
     r = cooldown.get(local.session, url, timeout=(1.4, 1.7), allow_redirects=False,
                           headers={"Cache-Control": "no-cache", "Accept": "application/json"})
     now = time.time()
@@ -62,9 +62,10 @@ def cluster(prices):
 
 
 class LiveFeed(opening.Quotes):
-    def __init__(self, session, pool):
+    def __init__(self, session, pool, series=opening.SERIES, sources=SPOT):
         super().__init__(session)
         self.pool = pool
+        self.series, self.sources = series, sources
         self.contract = None
         self.refresh = 0
 
@@ -74,7 +75,7 @@ class LiveFeed(opening.Quotes):
             return self.contract
         markets = self.discover()
         now = time.time()
-        window = opening.active_market(markets, now)
+        window = opening.active_market(markets, now, self.series)
         if not window or window[2]-window[1] != 900:
             raise Waiting("Waiting for the next 15m contract")
         row = next(m for m in markets if m["ticker"] == window[0])
@@ -89,7 +90,7 @@ class LiveFeed(opening.Quotes):
         ticker, start, end, target = self.active()
         before = time.time()
         deadline = time.monotonic()+2.5
-        tasks = {self.pool.submit(spot, name, deadline): name for name in SPOT}
+        tasks = {self.pool.submit(spot, name, deadline, self.sources): name for name in self.sources}
         try:
             quotes = self.book(ticker)
             book_time = self.book_time

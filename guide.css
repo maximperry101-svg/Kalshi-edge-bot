@@ -357,3 +357,6 @@ body[data-view=trading] #activeRounds.panel:not(:empty){padding:0;border:0;backg
 .breakout-comparison{padding:0 10px;color:var(--sub)}
 @media(max-width:880px){#activeRounds .breakout-card{padding:11px}}
 body.tight #activeRounds .breakout-card{padding:9px}
+.crypto-selector{display:flex;gap:6px;margin:0 0 10px}
+.crypto-selector button{flex:1;min-width:0;text-align:center}
+.top h1 #assetName{font:inherit;color:inherit}

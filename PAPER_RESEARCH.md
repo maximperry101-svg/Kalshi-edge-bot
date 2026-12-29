@@ -91,3 +91,16 @@ place orders or promote rules. Neither the fixed threshold nor the calibration
 formula is claimed optimal. Positive net on a small sample is not evidence of a
 durable edge; the descriptive lower bound assumes independent samples and is not
 a promotion threshold. Existing traders and ledgers remain unchanged.
+
+### Multi-asset Breakout pair (ETH/SOL, forward paper-only)
+Bitcoin's existing strict and final-five-minute lanes remain unchanged. ETH and SOL
+each run a separate early and late lane, with separate spot feeds, completed hourly
+candles, 15–85¢ ask bounds, maximum 2¢ spread, one-contract modeled fill with 1¢
+slippage, and official settlement. Early checks between minutes 5–10; late checks in
+the original 30-second checkpoint beginning at five minutes remaining. Neither uses
+Bitcoin prices or the BTC paper ledger for decisions. The original $2/$5 BTC
+range buffers are transferred proportionally using a frozen $50,000 reference:
+0.4/1.0 basis points of the asset-specific target. This is a new, unvalidated
+transfer hypothesis, not a claim that Bitcoin's win rate carries over. The
+early lane retains the original $20 cumulative paper loss limit; the late lane
+is a separate fixed observation experiment. All new scores start empty.
