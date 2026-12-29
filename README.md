@@ -295,3 +295,22 @@ with holding only entries that clear the chronological evidence filter.
 It is retrospective, omits unavailable historical signals and is not a
 guarantee of future returns. V21 may have zero scored trades for an extended
 period when evidence is insufficient; research observations continue.
+
+### V22 research team (isolated paper experiments)
+V22 does not change V21 or execute orders. Its market analyst classifies the
+last two contiguous minutes as rising, falling or range-bound by path efficiency;
+its forecaster compares the current model, a settlement-average volatility proxy,
+market midpoint and a shrunk historical reliability adjustment at the fixed
+five-minute checkpoint. Its strategy laboratory records the first confirmed real
+setup per lane/market (never fallback guesses), comparing identical hypothetical
+settlement fills across unfiltered, forecast, calibrated and regime-filtered arms.
+Skips count as zero when comparing per-opportunity net. No signal is backfilled.
+Each 96 scheduled rounds forms a fixed block; calibration excludes results
+published after the block began, and block one is collection only. The reviewer
+reports forward results separately, flags experiments for further review only
+after a complete block with adequate sample counts and positive heuristic lower
+bounds on both net and paired improvement. This is not evidence of independent
+samples, statistical significance or live profitability. No policy is promoted
+automatically. The existing settlement worker resolves observations using official
+results, including research-only markets; no separate polling service or API key.
+The new aggregate dashboard is under Performance → V22 Research Team.

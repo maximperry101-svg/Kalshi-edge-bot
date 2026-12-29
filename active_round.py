@@ -5,6 +5,7 @@ import statistics
 
 import traders
 import entry_learning
+import research_team
 from execution_adapter import EXECUTOR
 from scalps import LANES, _valid, _sale
 
@@ -139,6 +140,7 @@ class ActiveRound:
                 db.execute("ALTER TABLE active_v19 ADD COLUMN size_reason TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS active_v19_policy ON active_v19(lane,exit_policy,closes)")
             entry_learning.setup(db)
+        self.brain=research_team.ResearchTeam(db)
         print(self.version+" adaptive paper rounds initialized",flush=True)
 
     def reset(self):
@@ -254,6 +256,8 @@ class ActiveRound:
         votes,_=traders.decide(history,tick,read,bars,independent=True)
         db=self.db
         with db:
+            if self.version=="V21" and f and read.get("ready") and tick["opened"]+300<=at<tick["opened"]+312:
+                self.research_capture(tick,history,"forecast")
             for lane in LANES:
                 row=db.execute("SELECT * FROM active_v19 WHERE lane=? AND market=? AND exited IS NULL",
                                (lane,market)).fetchone()
@@ -303,6 +307,8 @@ class ActiveRound:
                     if observed:
                         self.states[lane]="Research only · "+observed[0]
                         continue
+                    if self.brain and kind=="setup":
+                        self.research_capture(tick,history,lane,side,price+fee)
                     stats=self.entry_evidence[lane].get((kind,entry_learning.band(price)),entry_learning.evidence([]))
                     decision=("research only" if kind!="setup" else
                               "qualified" if entry_learning.approve(stats,price+fee) else
@@ -341,13 +347,25 @@ class ActiveRound:
                 print("V20 paper entry",lane,market,side,kind,price/10000,exit_policy,entry_policy,"stake",stake,flush=True)
                 self.states[lane]="Holding to official settlement · "+reason if exit_policy=="hold" else "Holding · "+reason
 
+    def research_capture(self,*args):
+        self.db.execute("SAVEPOINT v22_capture")
+        try:
+            self.brain.capture(*args)
+        except Exception as exc:
+            self.db.execute("ROLLBACK TO v22_capture")
+            print("V22 research capture paused",type(exc).__name__,flush=True)
+        finally:
+            self.db.execute("RELEASE v22_capture")
+
     def settle(self,feed,now):
         db=self.db
         for (market,) in db.execute("""SELECT market FROM (
                          SELECT market,closes FROM active_v19 WHERE hold IS NULL AND closes<=?
                          UNION ALL SELECT market,closes FROM active_v21_observations
-                         WHERE resolved IS NULL AND closes<=?)
-                         GROUP BY market ORDER BY min(closes) LIMIT 8""",(now,now,)).fetchall():
+                         WHERE resolved IS NULL AND closes<=?
+                         UNION ALL SELECT market,closes FROM research_v22
+                         WHERE outcome IS NULL AND closes<=?)
+                         GROUP BY market ORDER BY min(closes) LIMIT 8""",(now,now,now)).fetchall():
             cached=db.execute("SELECT side FROM scalp_outcomes WHERE market=?",(market,)).fetchone()
             try:
                 result=("yes" if cached[0]=="UP" else "no") if cached else feed.final(market)
@@ -364,6 +382,7 @@ class ActiveRound:
                     WHERE market=? AND closes<=? AND hold IS NULL""",(side,now,side,side,market,now))
                 db.execute("""UPDATE active_v21_observations SET resolved=?,pnl=(side=?)*10000-price-entry_fee
                     WHERE market=? AND closes<=? AND resolved IS NULL""",(now,side,market,now))
+                self.brain.resolve(market,side,now)
                 print("V19/V21 round finalized",market,result,flush=True)
 
     def equity_curve(self,lane,closed,total,version=None):
@@ -453,4 +472,4 @@ class ActiveRound:
                                pnl=r["pnl"]/10000 if closed else None,
                                side=r["side"],reason=r["exit_reason"] if closed else None,entry_reason=r["entry_reason"],
                                policy_version=r["policy_version"],exit_policy=r["exit_policy"],entry_policy=r["entry_policy"]))
-        return dict(lanes=lanes,market=market,recent=recent,research_recent=entry_learning.receipts(db,market),research_equity=research_equity,equity=equity,version_equity=version_equity)
+        return dict(lanes=lanes,market=market,recent=recent,research_recent=entry_learning.receipts(db,market),research_equity=research_equity,equity=equity,version_equity=version_equity,brain=self.brain.report())

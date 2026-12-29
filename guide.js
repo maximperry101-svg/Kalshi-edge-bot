@@ -630,6 +630,29 @@ if(typeof document!=='undefined') (()=>{
    equity(host,{lanes:Object.fromEntries(lanes.map(k=>[k,{...a.lanes[k].adaptive,pnl:a.lanes[k].adaptive.net}])),equity:a.version_equity},'V21 qualified cumulative net');
    const older=studyDetails('all-time-equity','All-time chart');equity(older,scored,'All-time cumulative paper net');host.append(older);
   }else if(scored)equity(host,scored);
+  if(a.brain?.version==='V22'){
+   const b=a.brain, panel=el('div','','study-trade performance-tile');
+   panel.append(el('h3','V22 Research Team','group-title'));
+   sub(panel,b.review+' · block '+b.block+' · '+b.settled_markets+' settled markets');
+   sub(panel,'Paper research only · existing traders unchanged');
+   const more=studyDetails('v22-brain','Research team results');
+   row(more,'Market analyst',b.forecasts+' settled checkpoints','','detail');
+   sub(more,'Rising '+b.regimes.rising+' · Falling '+b.regimes.falling+' · Range '+b.regimes.range);
+   for(const [key,label] of [['raw','Current forecast'],['calibrated','Calibrated forecast'],['average','Settlement-average proxy'],['midpoint','Market midpoint']]){
+    const v=b.forecast_scores[key];row(more,label,num(v)?v.toFixed(4):'Waiting','','detail');
+   }
+   sub(more,'Forecast error (Brier score) · lower is better. Fixed 5-minute checkpoint.');
+   for(const k of lanes){
+    const l=b.lanes[k];if(!l)continue;
+    more.append(el('strong',names[k]+' · '+l.setups+' genuine setups'));
+    for(const [key,label] of [['baseline','All setups'],['forecast','Forecast filter'],['calibrated','Calibrated filter'],['regime','Market regime filter']]){
+     const v=l.arms[key];row(more,label+' · '+v.accepted+' / '+v.opportunities,v.opportunities?dollars(v.net):'Waiting',color(v.net),'detail');
+     const f=l.validation[key];if(f.opportunities)sub(more,'Forward sample: '+f.accepted+' / '+f.opportunities+' · '+dollars(f.net)+(key==='baseline'?'':' · '+l.review[key]));
+    }
+   }
+   sub(more,'Reviewer: fixed 96-round blocks. Only earlier settled observations train calibration. No automatic promotion, no live orders.');
+   panel.append(more);host.append(panel);
+  }
   const research=studyDetails('forecast-research','Forecast research');
   forecastQuality(research,d.forecast_audit);host.append(research);
  }
