@@ -639,22 +639,37 @@ if(typeof document!=='undefined') (()=>{
   card.append(data);
   return card;
  }
+ function breakoutCard(host,{title,subtitle,score,end,current,clockId,action,reason,records,pending,empty,latest}){
+  const panel=el('section','','panel breakout-card');
+  panel.setAttribute('aria-label',title+' paper trader');
+  panel.append(el('h2',title,'featured-title'));
+  sub(panel,subtitle);
+  const s=Live.laneScore(score),grid=el('div','','featured-stats');
+  for(const [label,v,tone] of [['Win rate',s.closed?pc(s.rate):'—',''],['Total net',s.pnl===null?'—':dollars(s.pnl),color(s.pnl)],['Closed trades',score?String(s.closed):'—','']]){
+   const cell=el('div','','featured-metric');cell.append(el('small',label),el('b',v,tone));grid.append(cell);
+  }
+  panel.append(grid);
+  sub(panel,score?s.wins+' won · '+(s.losses??'—')+' lost · after modeled costs':'Waiting for verified score records.');
+  const status=el('div','','featured-status'),line=el('div','','lineup');
+  line.append(el('strong','This round'),el('span',num(end)?et(end-900)+' – '+et(end)+' ET':'Waiting for round','study-status'));status.append(line);
+  const left=current&&num(end)?Math.max(0,Math.ceil(end-timestamp())):null;
+  const countdown=el('div','','featured-countdown'),clock=el('b',left===null?'—:—':pad(Math.floor(left/60))+':'+pad(left%60));
+  clock.id=clockId;countdown.append(el('span','Time remaining'),clock);status.append(countdown);
+  status.append(el('div',action,'featured-action'));
+  sub(status,reason||'No additional details.');
+  panel.append(status);
+  if(records.length)for(const r of records)panel.append(featuredReceipt(r,current));
+  else if(!pending.length)sub(panel,empty);
+  for(const r of pending)panel.append(featuredReceipt(r,false,true));
+  if(!records.length&&!pending.length&&latest){
+   sub(panel,'Last completed trade');
+   panel.append(featuredReceipt(latest,false));
+  }
+  host.append(panel);
+ }
  function featuredDashboard(host,d,current,market){
   const q=Live.featuredRecords(d,market),score=Live.scores(d,false)?.scalps?.lanes?.consensus,l=d?.scalps?.lanes?.consensus;
-  host.append(el('h2','Breakout','featured-title'));
-  sub(host,'Original strict strategy · paper only · 5-minute opening range');
-  if(score){
-   const s=Live.laneScore(score),grid=el('div','','featured-stats');
-   for(const [label,v,tone] of [['Win rate',s.closed?pc(s.rate):'—',''],['Total net',s.pnl===null?'—':dollars(s.pnl),color(s.pnl)],['Closed trades',String(s.closed),'']]){
-    const cell=el('div','','featured-metric');cell.append(el('small',label),el('b',v,tone));grid.append(cell);
-   }
-   host.append(grid);
-   sub(host,s.wins+' won · '+(s.losses??'—')+' lost · after modeled costs');
-  }
-  const status=el('div','','featured-status'),line=el('div','','lineup'),end=d?.last_tick?.market===market?d.last_tick.closes:q.current[0]?.closes;
-  line.append(el('strong','This round'),el('span',num(end)?et(end-900)+' – '+et(end)+' ET':'Waiting for round','study-status'));status.append(line);
-  const countdown=el('div','','featured-countdown'),clock=el('b',current&&num(end)?pad(Math.floor(Math.max(0,Math.ceil(end-timestamp()))/60))+':'+pad(Math.max(0,Math.ceil(end-timestamp()))%60):'—:—');
-  clock.id='featuredClock';countdown.append(el('span','Time remaining'),clock);status.append(countdown);
+  const end=d?.last_tick?.market===market?d.last_tick.closes:q.current[0]?.closes;
   const currentOpen=q.current.find(x=>!Live.closedPaper(x));
   let action=strictStatus(l,current&&!!l,q.current),reason='';
   if(currentOpen&&current){action='Holding '+currentOpen.side;reason='Waiting for official settlement; no timed early exit.'}
@@ -662,38 +677,23 @@ if(typeof document!=='undefined') (()=>{
   else if(current&&q.pending.length){action='Waiting for previous result';reason='The prior position has not settled.'}
   else if(current&&l){reason=typeof d?.guide?.reason==='string'?d.guide.reason:''}
   else reason='Live prices are not verified. Last recorded trades remain visible.';
-  status.append(el('div',action,'featured-action'));
-  if(reason)sub(status,reason);
-  host.append(status);
-  if(q.current.length)for(const r of q.current)host.append(featuredReceipt(r,current));
-  else if(!q.pending.length)sub(host,'No strict Breakout entry recorded this round.');
-  for(const r of q.pending)host.append(featuredReceipt(r,false,true));
-  const late=d?.late_breakout;
-  if(late){
-   const panel=el('section','','featured-status'),r=current&&late.market===market?late.current:null;
-   panel.append(el('h2','Breakout · Final 5 minutes','featured-title'));
-   sub(panel,'Paper only · same opening-range rules');
-   const scoreGrid=el('div','','featured-stats');
-   for(const [label,v,tone] of [['Win rate',late.trades?pc(late.wins/late.trades):'—',''],['Total net',late.trades?dollars(late.net):'—',color(late.net)],['Closed trades',String(late.trades),'']]){
-    const cell=el('div','','featured-metric');cell.append(el('small',label),el('b',v,tone));scoreGrid.append(cell);
-   }
-   panel.append(scoreGrid);
-   sub(panel,late.wins+' won · '+(late.trades-late.wins)+' lost · after modeled costs');
-   const ticket=Live.lateReceipt(r);
-   const action=ticket?(Live.closedPaper(ticket)?'Trade complete':'Holding '+ticket.side):r?'Passed this round':current?late.state:'Data paused';
-   panel.append(el('div',action,'featured-action'));
-   if(r&&!ticket)sub(panel,r.reason);
-   if(ticket){
-    panel.append(featuredReceipt(ticket,current));
-   }else{
-    const last=late.latest_trade||late.latest,old=Live.lateReceipt(last);
-    if(old){
-     sub(panel,'Last recorded late trade');
-     panel.append(featuredReceipt(old,false,!Live.closedPaper(old)&&timestamp()>=old.closes));
-    }
-   }
-   if(late.paired)row(panel,'Matched rounds ('+late.paired+') · original / late',dollars(late.early_net)+' / '+dollars(late.late_net),'','detail');
-   host.append(panel);
+  breakoutCard(host,{title:'Early Breakout',subtitle:'Paper only · original strict opening-range rules',score,end,current,clockId:'featuredClock',action,reason,
+   records:q.current,pending:q.pending,empty:'No paper entry recorded this round.',latest:q.history[0]});
+  const late=d?.late_breakout,r=late?.market===market?late.current:null,ticket=Live.lateReceipt(r),last=Live.lateReceipt(late?.latest_trade||late?.latest);
+  const lateScore=late?{closed:late.trades,wins:late.wins,losses:late.trades-late.wins,flat:0,pnl:late.net}:null;
+  const previous=last&&last.market!==market?last:null;
+  const pending=previous&&!Live.closedPaper(previous)?[previous]:[];
+  let lateAction='Data paused',lateReason='Live prices are not verified. Last recorded trades remain visible.';
+  if(ticket&&Live.closedPaper(ticket)){lateAction='Trade complete';lateReason='Completed trade stays here until the next verified round.'}
+  else if(ticket&&current){lateAction='Holding '+ticket.side;lateReason='Waiting for official settlement; no timed early exit.'}
+  else if(current&&r&&!ticket){lateAction='Passed this round';lateReason=r.reason;}
+  else if(current&&late){lateAction=late.state||'Watching for a setup';lateReason=lateAction==='Waiting for five minutes left'?'Watching the market until the final five minutes.':'Checking the strict opening-range setup.';}
+  breakoutCard(host,{title:'Late Breakout',subtitle:'Paper only · final 5 minutes',score:lateScore,end,current,clockId:'lateFeaturedClock',action:lateAction,reason:lateReason,
+   records:ticket?[ticket]:[],pending,empty:'No paper entry recorded this round.',latest:previous&&Live.closedPaper(previous)?previous:null});
+  if(late?.paired){
+   const comparison=el('div','','breakout-comparison');
+   row(comparison,'Matched rounds ('+late.paired+') · early / late',dollars(late.early_net)+' / '+dollars(late.late_net),'','detail');
+   host.append(comparison);
   }
   const recent=$('featuredRecent');recent.replaceChildren();
   recent.append(el('h2','Recent Breakout trades','group-title'));
@@ -1051,7 +1051,7 @@ if(typeof document!=='undefined') (()=>{
   const secs=ok?Math.ceil(v.left):0;
   put('feed',ok?'Live · '+Math.max(0,Math.floor(now-t.at))+'s':err?'Paused':'Checking');
   put('clock',ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
-  if($('featuredClock'))put('featuredClock',ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
+  for(const id of ['featuredClock','lateFeaturedClock'])if($(id))put(id,ok?pad(Math.floor(secs/60))+':'+pad(secs%60):'—:—',ok&&secs<=60?'down':'');
   const progress=Live.activeProgress(d,ok);
   put('read',ok?'Paper engine online':'Waiting for data','');
   put('why',progress===null?'Waiting for verified active-study records.':progress+' active-study simulations recorded this window. Older strict trials are separate.');

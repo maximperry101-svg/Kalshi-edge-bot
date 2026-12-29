@@ -348,3 +348,12 @@ body:not([data-view=research]) footer .links{display:none}
 .featured-countdown{display:flex;align-items:center;justify-content:space-between;margin-top:6px;color:var(--sub);font-size:.78rem}
 .featured-countdown b{font-size:1.18rem;color:var(--ink)}
 .featured-countdown b.down{color:var(--down)}
+
+/* Two peer cards with identical sizing, borders and round status. */
+body[data-view=trading] #activeRounds.panel:not(:empty){padding:0;border:0;background:transparent;box-shadow:none;display:grid;gap:10px}
+#activeRounds .breakout-card{padding:14px;border-radius:14px;min-width:0}
+#activeRounds .breakout-card>.sub{padding:3px 0 8px;font-size:.78rem}
+#activeRounds .breakout-card .featured-status{margin:9px 0}
+.breakout-comparison{padding:0 10px;color:var(--sub)}
+@media(max-width:880px){#activeRounds .breakout-card{padding:11px}}
+body.tight #activeRounds .breakout-card{padding:9px}

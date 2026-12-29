@@ -262,3 +262,30 @@ test('late receipt reuses original accounting and settlement format without fabr
  assert.equal(loss.exit_price,0);assert.equal(Live.paperOutcome(loss.pnl),'LOST');
  assert.equal(Live.lateReceipt({...r,side:null}),null);
 });
+
+test('early and late Breakout use peer cards with identical metrics and round countdown layout',()=>{
+ const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
+ const code=source.slice(source.indexOf(' function breakoutCard('),source.indexOf(' function featuredDashboard('));
+ const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},setAttribute(k,v){this[k]=v}});
+ const sub=(parent,text)=>parent.append(el('p',text,'sub'));
+ const {num,pad,pc,dollars,color}=Live;
+ const card=new Function('Live','el','sub','num','pad','pc','dollars','color','et','timestamp','featuredReceipt',code+';return breakoutCard;')
+  (Live,el,sub,num,pad,pc,dollars,color,String,()=>600,()=>el('article','','featured-ticket'));
+ const host=el('div');
+ const base={end:900,current:true,action:'Watching',reason:'Checking setup',records:[],pending:[],empty:'No paper entry recorded this round.'};
+ card(host,{...base,title:'Early Breakout',subtitle:'Original',score:{closed:99,wins:74,losses:25,flat:0,pnl:.88},clockId:'featuredClock'});
+ card(host,{...base,title:'Late Breakout',subtitle:'Final 5 minutes',score:{closed:0,wins:0,losses:0,flat:0,pnl:0},clockId:'lateFeaturedClock'});
+ assert.deepEqual(host.children.map(c=>c.className),['panel breakout-card','panel breakout-card']);
+ const [early,late]=host.children;
+ assert.deepEqual(early.children.map(c=>c.className),late.children.map(c=>c.className));
+ assert.equal(early.children[0].text,'Early Breakout');
+ assert.equal(late.children[0].text,'Late Breakout');
+ for(const [panel,id] of [[early,'featuredClock'],[late,'lateFeaturedClock']]){
+  assert.deepEqual(panel.children[2].children.map(c=>c.children[0].text),['Win rate','Total net','Closed trades']);
+  const status=panel.children[4];
+  assert.equal(status.children[0].children[0].text,'This round');
+  assert.equal(status.children[1].children[0].text,'Time remaining');
+  assert.equal(status.children[1].children[1].id,id);
+  assert.equal(status.children[1].children[1].text,'05:00');
+ }
+});
