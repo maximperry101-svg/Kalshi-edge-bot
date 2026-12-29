@@ -181,3 +181,31 @@ class Budget:
                 raise Denied("Not eligible for settlement")
             db.execute("UPDATE budget_orders SET state='settled',payout=? WHERE client_id=?",
                        (10000*int(row["side"]==outcome),client_id))
+
+    def records(self, market=None):
+        """Snapshot of the isolated order ledger."""
+        with self._tx() as db:
+            return [dict(r) for r in db.execute(
+                "SELECT * FROM budget_orders WHERE (? IS NULL OR market=?) ORDER BY entered",
+                (market, market))]
+
+    def settle_verified_market(self, market, *, outcome, now, yes_count, no_count,
+                               total_cost, revenue):
+        """Atomically reconcile a complete, exchange-verified market settlement."""
+        if (outcome not in ("UP", "DOWN") or not math.isfinite(now)
+                or any(type(v) is not int or v < 0
+                       for v in (yes_count, no_count, total_cost, revenue))):
+            raise Denied("Invalid settlement fields")
+        with self._tx() as db:
+            rows = db.execute("SELECT * FROM budget_orders WHERE market=? AND state!='no_fill'",
+                              (market,)).fetchall()
+            if (not rows or any(r["state"] not in ("filled", "settled") or now < r["closes"] for r in rows)
+                    or sum(r["side"]=="UP" for r in rows) != yes_count
+                    or sum(r["side"]=="DOWN" for r in rows) != no_count
+                    or sum(r["cost"] for r in rows) != total_cost
+                    or revenue != 10000*(yes_count if outcome=="UP" else no_count)
+                    or any(r["state"]=="settled" and r["payout"]!=10000*(r["side"]==outcome)
+                           for r in rows)):
+                raise Denied("Settlement does not match isolated ledger")
+            db.execute("""UPDATE budget_orders SET state='settled', payout=CASE WHEN side=?
+                          THEN 10000 ELSE 0 END WHERE market=? AND state='filled'""", (outcome, market))
