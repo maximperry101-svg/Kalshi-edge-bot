@@ -129,6 +129,8 @@ def export(detail, now):
         data["entry_ready"]=False
         if data.get("active_round"):
             data["active_round"]=dict(data["active_round"],market=None,lanes={k:dict(a,trade=None,state="Feed paused",round_entries=0) for k,a in data["active_round"]["lanes"].items()})
+        if (data.get("active_round") or {}).get("position_lab"):
+            data["active_round"]["position_lab"]=dict(data["active_round"]["position_lab"],live={})
         reason = "Waiting for a new contract" if t and now>=t["closes"] else (
             "Price feed delayed" if t else s["guide"]["reason"])
         data.update(last_tick={},history=[],guide={"reason":reason},context={})

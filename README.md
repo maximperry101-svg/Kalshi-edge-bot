@@ -324,3 +324,15 @@ observations are partitioned chronologically by lane, signal type, direction and
 band. Insufficient history uses a $1 paper control; mature negative or unvalidated
 signals use $0; stronger validated setups may use $2 or $5. All variable budgets share
 a $5 round cap. No resetting, backfill, live orders, or change to existing study rules.
+
+### P1 adaptive position manager (paper research)
+Forward-only first candidate per lane/window, paired against its same V21 settlement.
+Observes live multi-venue BTC proxy, recent volatility, strike distance, candle momentum,
+lane structure, quote movement and top-of-book depth. No extra network polling. A
+discretionary simulated exit requires at least 90 seconds, opposing price action,
+and a net sell bid exceeding both correlated settlement estimates by 4 cents.
+A separate fixed 30-cent adverse-move trigger is never widened; it is not a guaranteed
+fill or maximum loss. All exits require confirmation on a subsequent fresh quote.
+An additional entry screen accepts only genuine setups whose two heuristic forecasts
+both exceed modeled all-in entry cost by 4 cents. Reports matched net results after
+modeled fees/slippage, with abstentions zero. Existing V21/V22/S1 are unchanged.

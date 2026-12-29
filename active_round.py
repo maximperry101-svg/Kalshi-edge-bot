@@ -6,6 +6,7 @@ import statistics
 import traders
 import entry_learning
 import paper_sizing
+import position_lab
 import research_team
 from execution_adapter import EXECUTOR
 from scalps import LANES, _valid, _sale
@@ -143,9 +144,11 @@ class ActiveRound:
             entry_learning.setup(db)
             paper_sizing.setup(db)
         self.brain=research_team.ResearchTeam(db)
+        self.position_lab=position_lab.PositionLab(db)
         print(self.version+" adaptive paper rounds initialized",flush=True)
 
     def reset(self):
+        self.position_lab.reset()
         self.pending.clear()
         self.states.clear()
         self.key=None
@@ -258,6 +261,14 @@ class ActiveRound:
         votes,_=traders.decide(history,tick,read,bars,independent=True)
         db=self.db
         with db:
+            live_context=None
+            if self.version=="V21":
+                try:
+                    live_context=position_lab.context(tick,history,book)
+                    self.position_call(self.position_lab.step,tick,history,book,f,votes,live_context)
+                except Exception as exc:
+                    self.position_lab.reset()
+                    print("Position research paused",type(exc).__name__,flush=True)
             if self.version=="V21" and f and read.get("ready") and tick["opened"]+300<=at<tick["opened"]+312:
                 self.research_capture(tick,history,"forecast")
             for lane in LANES:
@@ -328,6 +339,8 @@ class ActiveRound:
                             print("Sizing study capture paused",type(exc).__name__,flush=True)
                         finally:
                             db.execute("RELEASE sizing_capture")
+                    if cur.rowcount and live_context is not None:
+                        self.position_call(self.position_lab.capture,tick,history,book,f,lane,kind,side,price+fee,live_context)
                     if not cur.rowcount or decision!="qualified":
                         self.states[lane]="Research only · "+decision if decision!="research only" else "Research only · exploratory signal"
                         continue
@@ -357,6 +370,17 @@ class ActiveRound:
                     (lane,market,tick["closes"],side,at,ask,price,fee,kind,reason,anchor,0,self.version,exit_policy,entry_policy,stake,size_reason))
                 print("V20 paper entry",lane,market,side,kind,price/10000,exit_policy,entry_policy,"stake",stake,flush=True)
                 self.states[lane]="Holding to official settlement · "+reason if exit_policy=="hold" else "Holding · "+reason
+
+    def position_call(self,fn,*args):
+        self.db.execute("SAVEPOINT position_research")
+        try:
+            fn(*args)
+        except Exception as exc:
+            self.db.execute("ROLLBACK TO position_research")
+            self.position_lab.reset()
+            print("Position research paused",type(exc).__name__,flush=True)
+        finally:
+            self.db.execute("RELEASE position_research")
 
     def research_capture(self,*args):
         self.db.execute("SAVEPOINT v22_capture")
@@ -488,4 +512,7 @@ class ActiveRound:
             trial=paper_sizing.receipt(db,record["lane"],record["market"],record["kind"])
             if trial is not None:
                 record["sizing_trial"]=trial
-        return dict(lanes=lanes,market=market,recent=recent,research_recent=research_recent,paper_sizing=paper_sizing.report(db),research_equity=research_equity,equity=equity,version_equity=version_equity,brain=self.brain.report())
+            position=self.position_lab.receipt(record["lane"],record["market"],record["kind"])
+            if position is not None:
+                record["position_trial"]=position
+        return dict(lanes=lanes,market=market,recent=recent,research_recent=research_recent,paper_sizing=paper_sizing.report(db),position_lab=self.position_lab.report(market),research_equity=research_equity,equity=equity,version_equity=version_equity,brain=self.brain.report())

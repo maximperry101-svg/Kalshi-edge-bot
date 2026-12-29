@@ -497,6 +497,11 @@ if(typeof document!=='undefined') (()=>{
    sub(card,t.budget?'Sizing trial · '+fmt(v.paid)+' paid'+(closed?' · '+fmt(v.net,true)+' net':''):'Sizing trial · observe only');
   }
   const detail=studyDetails('trade-'+q.id,'Details');
+  if(q.position_trial){
+   const t=q.position_trial;
+   sub(detail,'Position manager trial · '+(t.screen?'Entry screen passed':'Entry screen not passed')+(t.early?' · '+t.reason:' · Hold'));
+   if(t.managed_net!=null)sub(detail,'Managed net '+fmt(t.managed_net,true)+(t.hold_net!=null?' · settlement '+fmt(t.hold_net,true):''));
+  }
   if(q.sizing_trial){
    const t=q.sizing_trial,v=t.variable;
    sub(detail,'Sizing trial: $'+t.budget+' budget · '+v.quantity+' contracts · '+t.samples+' prior markets · '+t.reason);
@@ -543,6 +548,15 @@ if(typeof document!=='undefined') (()=>{
     for(const q of records)r.append(studyTradeCard(q,current,false,false));
    }else if(!probes.length)sub(r,market?'Waiting for a setup':'Waiting for market');
    for(const q of probes)r.append(studyTradeCard(q,current,false,false));
+   const p=current?a.position_lab?.live?.[k]:null;
+   if(p){
+    sub(r,'Manager trial · '+p.status);
+    if(num(p.mark))sub(r,(p.status.startsWith('Paper exit')?'Exit net ':'Sell now (net) ')+dollars(p.mark)+' · strike gap '+(p.strike_gap>=0?'+':'')+p.strike_gap.toFixed(1)+' USD');
+    const pd=studyDetails('manager-'+k,'Live position diagnostics');
+    if(num(p.forecast))sub(pd,'Heuristic settlement forecast '+pc(p.forecast)+'–'+pc(p.forecast_high));
+    if(num(p.book_pressure))sub(pd,'Top-of-book pressure '+(p.book_pressure*100).toFixed(0)+'% · '+p.regime+' regime');
+    r.append(pd);
+   }
    const w=records.filter(Live.closedPaper);
    if(w.length>1)sub(r,w.filter(q=>q.pnl>0).length+' won · '+w.filter(q=>q.pnl<0).length+' lost'+(w.some(q=>q.pnl===0)?' · '+w.filter(q=>q.pnl===0).length+' even':''));
    host.append(r);
@@ -630,6 +644,22 @@ if(typeof document!=='undefined') (()=>{
     if(x.suppress_exploration)sub(detail,'Exploration restricted: both exit methods historically lost; small paper control sample remains.');
    }
    card.append(detail);host.append(card);
+  }
+  if(a.position_lab){
+   const p=a.position_lab,o=p.overall,panel=el('div','','study-trade performance-tile');
+   panel.append(el('h3','Adaptive position manager','group-title'));
+   sub(panel,o.settled+' matched settled · '+(o.captured-o.settled)+' tracking · paper only');
+   row(panel,'Hold to settlement',o.settled?dollars(o.hold_net):'Waiting',color(o.hold_net),'detail');
+   row(panel,'Managed exits',o.settled?dollars(o.managed_net):'Waiting',color(o.managed_net),'detail');
+   row(panel,'Screened + managed',o.settled?dollars(o.screened_net):'Waiting',color(o.screened_net),'detail');
+   const pd=studyDetails('position-lab','Details');
+   row(pd,'Screened + hold',o.settled?dollars(o.screened_hold):'Waiting',color(o.screened_hold),'detail');
+   sub(pd,o.early_exits+' early exits · '+o.improved+' improved · '+o.worsened+' worsened · '+o.screened+' screened entries');
+   for(const k of lanes){
+    const v=p.lanes[k];if(v)row(pd,names[k],v.settled?dollars(v.managed_net)+' / '+dollars(v.hold_net):'Waiting','','detail');
+   }
+   sub(pd,'Managed / hold · same entries, one contract, modeled costs. No automatic promotion.');
+   panel.append(pd);host.append(panel);
   }
   if(a.paper_sizing){
    const p=a.paper_sizing,o=p.overall,panel=el('div','','study-trade performance-tile');
