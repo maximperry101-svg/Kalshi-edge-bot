@@ -17,7 +17,7 @@
  <div class="brand"><svg aria-hidden="true" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="currentColor"/><path d="M6 25l8-15h5l-8 15zm8 0 8-15h5l-8 15zm8 0 4-8 4 8z" fill="#081814"/></svg>Edge</div>
  <h1><strong id="assetName">Bitcoin</strong> <span>15m</span></h1><div class="fill"></div>
  <span class="paper-tag">Paper</span><span id="feed" role="status">Checking</span>
- <button id="compact" type="button" aria-label="Toggle compact view" aria-pressed="false" title="Compact view"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12h18M8 7.5h8"/></svg></button>
+ <button id="compact" type="button" aria-label="Open split-screen view" aria-pressed="false" title="Split-screen view"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12h18M8 7.5h8"/></svg><span id="compactLabel">Split</span></button>
 </div></header>
 <nav class="primary-nav" aria-label="Main navigation"><div class="shell nav-inner">
  <button id="activeTrading" type="button" aria-pressed="true">Breakout</button>
@@ -27,6 +27,21 @@
 </div></nav>
 <main class="shell">
 <noscript>This guide needs JavaScript to read the paper trader.</noscript>
+<section id="splitPanel" hidden aria-label="Split-screen paper monitor">
+ <div class="split-controls"><div class="split-assets" aria-label="Choose cryptocurrency">
+  <button id="splitBTC" type="button" aria-pressed="true">BTC</button>
+  <button id="splitETH" type="button" aria-pressed="false">ETH</button>
+  <button id="splitSOL" type="button" aria-pressed="false">SOL</button>
+ </div><strong id="splitClock">—:—</strong></div>
+ <div class="split-market">
+  <div><span>Spot</span><b id="splitSpot">—</b></div>
+  <div><span>Target</span><b id="splitTarget">—</b></div>
+  <div><span class="up">UP ask</span><b id="splitUp">—</b></div>
+  <div><span class="down">DOWN ask</span><b id="splitDown">—</b></div>
+ </div>
+ <div id="splitBoard"></div>
+ <p class="split-note">Paper only · 1 contract · modeled costs</p>
+</section>
 <div id="board">
  <section id="activeRounds" class="panel main-view" aria-label="Breakout paper traders and study records"></section>
  <section id="liveMarket" class="panel market" aria-label="Live Bitcoin market">

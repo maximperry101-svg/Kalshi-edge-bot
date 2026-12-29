@@ -289,3 +289,39 @@ test('early and late Breakout use peer cards with identical metrics and round co
   assert.equal(status.children[1].children[1].text,'05:00');
  }
 });
+
+test('compact monitor displays only recorded original and late BTC paper entries',()=>{
+ const d=packet(),market=d.last_tick.market,old='KXBTC15M-OLD';
+ const score={closed:90,wins:68,losses:22,flat:0,pnl:1.72};
+ d.styles={started:100,after_id:2,lanes:{trend:{},reversal:{},consensus:score}};
+ d.scalps.featured=[
+  {id:5,lane:'consensus',market,side:'UP',entered:1035,closes:1900,ask:.52,price:.53,entry_fee:.02,mark:.1},
+  {id:4,lane:'trend',market,side:'DOWN',entered:1030,closes:1900,ask:.48,price:.49,entry_fee:.02},
+  {id:3,lane:'consensus',market:old,side:'DOWN',entered:700,closes:1000,ask:.5,price:.51,entry_fee:.02,exited:1001,pnl:.47}];
+ const late={market,side:'DOWN',observed:1055,closes:1900,ask:4800,fill:4900,cost:5100,entry_fee:200,mark:-.1};
+ d.late_breakout={market,current:late,latest_trade:late,trades:3,wins:2,net:.4};
+ const m=Live.splitModel(d,'BTC',1061,true,'');
+ assert.equal(m.fresh,true);assert.equal(m.yes,.52);
+ assert.equal(m.lanes[0].current.id,5);assert.equal(m.lanes[0].current.mark,.1);
+ assert.equal(m.lanes[0].score.closed,90);assert.equal(m.lanes[0].latest.id,3);
+ assert.equal(m.lanes[1].current.side,'DOWN');assert.equal(m.lanes[1].score.closed,3);
+ const stale=Live.splitModel(d,'BTC',1070,true,'');
+ assert.equal(stale.fresh,false);assert.equal(stale.yes,null);
+ assert.equal(stale.lanes[0].current,null);assert.equal(stale.lanes[0].pending.mark,null);
+ assert.equal(stale.lanes[1].pending.mark,null);
+ assert.equal(Live.splitModel({...d,fresh:false},'BTC',1061,true,'').fresh,false);
+});
+
+test('compact monitor keeps altcoin records separate and preserves a completed result',()=>{
+ const d=packet(),market='KXETH15M-TEST';
+ const r={market,side:'UP',observed:1040,closes:1900,ask:4000,fill:4100,cost:4300,entry_fee:200,outcome:'UP',resolved:1060,net:.57};
+ d.crypto_breakout={ETH:{market,at:1060,end:1900,spot:2100,target:2095,yes_bid:.4,no_bid:.59,
+  lanes:{early:{current:r,latest:r,closed:1,wins:1,losses:0,flat:0,pnl:.57},late:{state:'Waiting for five minutes left'}}}};
+ const m=Live.splitModel(d,'ETH',1061,false,'');
+ assert.equal(m.market,market);assert.equal(m.spot,2100);assert.equal(m.yes,.41000000000000003);
+ assert.equal(m.lanes[0].current.pnl,.57);assert.equal(m.lanes[0].state,'Trade complete');
+ assert.equal(m.lanes[1].current,null);
+ assert.equal(Live.splitModel(d,'SOL',1061,true,'').fresh,false);
+ const late=Live.splitModel(d,'ETH',1070,false,'');
+ assert.equal(late.lanes[0].current,null);assert.equal(late.lanes[0].latest.pnl,.57);
+});
