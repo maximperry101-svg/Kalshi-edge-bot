@@ -128,13 +128,14 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout","breakout_preview")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now),
                 historical_breakout=historical_breakout.read_report(now))
     if not valid:
         data["entry_ready"]=False
+        data["breakout_preview"]=None
         if data.get("late_breakout"):
             late=data["late_breakout"]
             data["late_breakout"]=dict(late,state="Feed paused",market=None,current=None,
@@ -330,6 +331,14 @@ class Engine:
         data["active_round"] = self.active_round.report(ticker,book) if self.active_round else None
         data["breakout_lab"] = self.breakout_lab.report() if self.breakout_lab else None
         data["late_breakout"] = self.late_breakout.report(ticker,book) if self.late_breakout else None
+        data["breakout_preview"] = None
+        if ticker and tick.get("opened") is not None and tick.get("btc") is not None:
+            # The diagnostic is generated from the same round, never a guessed price level.
+            try:
+                data["breakout_preview"] = traders.breakout_preview(self.team.data,tick["opened"],
+                    tick["at"],tick["target"],tick["btc"],read.get("bars"))
+            except (KeyError,TypeError,ValueError,ArithmeticError):
+                pass
         data["dip_test"] = traders.dips(self.db)
         data["standings"] = traders.standings(self.db,now)
         return data

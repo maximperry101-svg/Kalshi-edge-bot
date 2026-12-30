@@ -59,6 +59,17 @@ class CryptoBreakoutTest(unittest.TestCase):
         other.step(WINDOW,1500,T+303,FEEDS,BOOK,T+303,BARS,T+303)
         self.assertIsNone(other.key)
         self.assertEqual(set(c.spot_sources("SOL")),{"Coinbase","Kraken","Bitstamp","Gemini"})
+    def test_scaled_preview_matches_real_paper_condition_and_expires(self):
+        self.opening();self.tick(300)
+        r=self.p.report(MARKET,BOOK,T+300,1501,1500,T+900,3,BARS)
+        p=r['breakout_preview']
+        self.assertAlmostEqual(p['up'],1500.06)
+        self.assertAlmostEqual(p['down'],1499.85)
+        self.assertTrue(p['up_met'])
+        with patch.dict(c.SNAPSHOTS,{"ETH":r},clear=True):
+            self.assertIsNone(c.snapshots(T+309)['ETH']['breakout_preview'])
+        self.assertNotIn('up',self.p.report(MARKET,BOOK,T+300,1501,1500,T+900,3)['breakout_preview'])
+
     def test_stale_public_snapshot_clears_active_status(self):
         self.opening();self.tick(300);self.tick(303)
         r=self.p.report(MARKET,BOOK,T+303,1501,1500,T+900,3)

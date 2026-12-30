@@ -162,7 +162,7 @@ class Pair:
                     WHERE asset=? AND market=? AND outcome IS NULL AND closes<=?""",
                     ("UP" if result=="yes" else "DOWN",now,self.asset,market,now))
 
-    def report(self, market=None, book=None, at=None, spot=None, target=None, end=None, feeds=0):
+    def report(self, market=None, book=None, at=None, spot=None, target=None, end=None, feeds=0, bars=None):
         lanes={}
         for lane in LANES:
             args=(self.asset,lane)
@@ -191,7 +191,16 @@ class Pair:
             lanes[lane]=dict(recent=[record(x) for x in recent],state=self.state[lane],closed=n,wins=w,losses=n-w,flat=0,pnl=p/10000,
                 current=record(current),latest=record(latest),pending=[record(x) for x in pending],
                 reason=current["reason"] if current else self.state[lane])
+        preview=None
+        if (market and at is not None and self.key and self.key[0]==market and
+                self.key[2]==end and self.key[3]==target and self.history and self.history[-1][0]==at
+                and target is not None and target>0 and spot is not None):
+            try:
+                preview=traders.breakout_preview(self.history,self.key[1],at,target,spot,bars,REFERENCE/target,REFERENCE)
+            except (KeyError,TypeError,ValueError,ArithmeticError):
+                pass
         return dict(asset=self.asset,market=market,at=at,end=end,spot=spot,target=target,feeds=feeds,lanes=lanes,
+                    breakout_preview=preview,
                     yes_bid=(10000-book["no"][0])/10000 if scalps._valid(book) else None,
                     no_bid=(10000-book["yes"][0])/10000 if scalps._valid(book) else None)
 
@@ -203,7 +212,7 @@ def snapshots(now):
         if s.get("at") is None or not 0<=now-s["at"]<=8 or now>=s["end"]:
             def stale(row):
                 return dict(row,mark=None) if row else None
-            data[asset]=dict(s,market=None,at=None,spot=None,target=None,yes_bid=None,no_bid=None,
+            data[asset]=dict(s,market=None,at=None,spot=None,target=None,yes_bid=None,no_bid=None,breakout_preview=None,
                 lanes={k:dict(v,state="Waiting for fresh data",current=None,
                   latest=stale(v["latest"]),pending=[stale(r) for r in v["pending"]]) for k,v in s["lanes"].items()})
     return data
@@ -234,7 +243,7 @@ def run(asset,path):
                 window,target,at,feeds,book,bt=feed.sample()
                 pair.step(window,target,at,feeds,book,bt,bars,time.time())
                 report=pair.report(window[0],book if bt is not None and 0<=time.time()-bt<=4 else None,
-                                   at,statistics.median(feeds.values()),target,window[2],len(feeds))
+                                   at,statistics.median(feeds.values()),target,window[2],len(feeds),bars)
             except Exception as exc:
                 pair.interrupt("Checking market data")
                 report=pair.report()

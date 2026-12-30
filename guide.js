@@ -748,7 +748,28 @@ if(typeof document!=='undefined') (()=>{
   card.append(data);
   return card;
  }
- function breakoutCard(host,{title,subtitle,score,end,current,clockId,action,reason,records,pending,empty,latest}){
+ function breakoutConditions(status,preview,asset,current){
+  const box=el('div','','breakout-conditions');
+  box.append(el('strong','Paper decision preview','condition-heading'));
+  if(!current||!preview){sub(box,'Waiting for verified round data.');status.append(box);return;}
+  if(![preview.spot,preview.up,preview.down].every(num)){
+   sub(box,preview.reason||'The opening range is not complete.');status.append(box);return;
+  }
+  const places=asset==='BTC'?2:5;
+  row(box,'Current '+asset+' price',cash(preview.spot,places),'','detail');
+  for(const side of ['up','down']){
+   const level=preview[side],strict=preview[side+'_strict']===true,met=preview[side+'_met']===true;
+   const comparator=side==='up'?(strict?'>': '≥'):(strict?'<':'≤');
+   const distance=Math.max(0,side==='up'?level-preview.spot:preview.spot-level);
+   const cell=el('div','','condition-price '+side);
+   cell.append(el('b',side.toUpperCase()+' price condition '+comparator+' '+cash(level,places)));
+   sub(cell,met?'Price condition met · other checks still apply':distance===0?'At boundary · waiting for a strict crossing':cash(distance,places)+' away · price condition not met');
+   box.append(cell);
+  }
+  sub(box,'Existing paper rules only. Entry timing, quote confirmation, limits and order-book checks still apply. Levels are rounded; not a prediction or an order.');
+  status.append(box);
+ }
+ function breakoutCard(host,{title,subtitle,score,end,current,clockId,action,reason,records,pending,empty,latest,preview,asset='BTC'}){
   const panel=el('section','','panel breakout-card');
   panel.setAttribute('aria-label',title+' paper trader');
   panel.append(el('h2',title,'featured-title'));
@@ -766,6 +787,7 @@ if(typeof document!=='undefined') (()=>{
   clock.id=clockId;countdown.append(el('span','Time remaining'),clock);status.append(countdown);
   status.append(el('div',action,'featured-action'));
   sub(status,reason||'No additional details.');
+  breakoutConditions(status,preview,asset,current);
   panel.append(status);
   if(records.length)for(const r of records)panel.append(featuredReceipt(r,current));
   else if(!pending.length)sub(panel,empty);
@@ -797,7 +819,7 @@ if(typeof document!=='undefined') (()=>{
    const previous=last&&Live.closedPaper(last)&&last.market!==a?.market?last:null;
    if(!fresh&&last&&!Live.closedPaper(last)&&!pending.some(q=>q.market===last.market))pending.push(last);
    const action=fresh?(ticket?(Live.closedPaper(ticket)?'Trade complete':'Holding '+ticket.side):(l?.state||'Waiting')):'Waiting for fresh data';
-   breakoutCard(host,{title:(lane==='early'?'Early Breakout':'Late Breakout'),subtitle:'Paper only · '+asset+' · '+(lane==='early'?'minutes 5–10':'five minutes left'),score:l,end:fresh?a.end:null,current:fresh,clockId:'alt'+lane+'Clock',action,reason:fresh?(l?.reason||action):'Last recorded trades remain visible.',records,pending,empty:'No paper entry recorded this round.',latest:previous});
+   breakoutCard(host,{title:(lane==='early'?'Early Breakout':'Late Breakout'),subtitle:'Paper only · '+asset+' · '+(lane==='early'?'minutes 5–10':'five minutes left'),score:l,end:fresh?a.end:null,current:fresh,clockId:'alt'+lane+'Clock',action,reason:fresh?(l?.reason||action):'Last recorded trades remain visible.',records,pending,empty:'No paper entry recorded this round.',latest:previous,preview:a?.breakout_preview,asset});
    for(const r of l?.recent||[]){const q=map(r);if(q)closed.push(q);}
   }
   closed.sort((x,y)=>y.exited-x.exited);
@@ -823,7 +845,7 @@ if(typeof document!=='undefined') (()=>{
   else if(current&&l){reason=typeof d?.guide?.reason==='string'?d.guide.reason:''}
   else reason='Live prices are not verified. Last recorded trades remain visible.';
   breakoutCard(host,{title:'Early Breakout',subtitle:'Paper only · original strict opening-range rules',score,end,current,clockId:'featuredClock',action,reason,
-   records:q.current,pending:q.pending,empty:'No paper entry recorded this round.',latest:q.history[0]});
+   records:q.current,pending:q.pending,empty:'No paper entry recorded this round.',latest:q.history[0],preview:d?.breakout_preview});
   const preview=el('div','','featured-status');
   preview.append(el('strong','Two-contract comparison · paper estimate'));
   const doubled=Live.doubleBreakoutPreview(currentOpen,d?.last_tick,timestamp(),current);
@@ -848,7 +870,7 @@ if(typeof document!=='undefined') (()=>{
   else if(current&&r&&!ticket){lateAction='Passed this round';lateReason=r.reason;}
   else if(current&&late){lateAction=late.state||'Watching for a setup';lateReason=lateAction==='Waiting for five minutes left'?'Watching the market until the final five minutes.':'Checking the strict opening-range setup.';}
   breakoutCard(host,{title:'Late Breakout',subtitle:'Paper only · final 5 minutes',score:lateScore,end,current,clockId:'lateFeaturedClock',action:lateAction,reason:lateReason,
-   records:ticket?[ticket]:[],pending,empty:'No paper entry recorded this round.',latest:previous&&Live.closedPaper(previous)?previous:null});
+   records:ticket?[ticket]:[],pending,empty:'No paper entry recorded this round.',latest:previous&&Live.closedPaper(previous)?previous:null,preview:d?.breakout_preview});
   if(late?.paired){
    const comparison=el('div','','breakout-comparison');
    row(comparison,'Matched rounds ('+late.paired+') · early / late',dollars(late.early_net)+' / '+dollars(late.late_net),'','detail');
