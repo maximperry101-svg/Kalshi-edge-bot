@@ -470,3 +470,58 @@ test('compact results distinguish delayed, cached and current record reads',()=>
  assert.equal(Live.resultsStatus(d,1125,1125,'').label,'Delayed');
  assert.equal(Live.resultsStatus({...d,updated:0},1061,1061,'').label,'Delayed');
 });
+
+function splitPacket(){
+ const d=packet(),t=d.last_tick;
+ const now=1604;t.at=1603;d.server_time=now;d.updated=t.at;
+ d.history=[[t.at-3,49101,.51,.5],[t.at,49110,.52,.49]];
+ d.styles={started:1000,after_id:10,lanes:{consensus:{closed:90,wins:68,losses:22,flat:0,pnl:1.72}}};
+ d.scalps.featured=[{id:11,lane:'consensus',side:'UP',market:t.market,entered:1500,closes:t.closes,ask:.52,price:.53}];
+ d.late_breakout={market:t.market,state:'Confirming DOWN',trades:10,wins:7,net:1};
+ const preview=(spot,up,down)=>({spot,up,down,up_met:false,down_met:false,up_strict:false,down_strict:true});
+ d.breakout_preview=preview(t.btc,49120,49090);
+ d.crypto_breakout={};
+ for(const asset of ['ETH','SOL']){
+  const market='KX'+asset+'15M-TEST',spot=asset==='ETH'?1501:60;
+  d.crypto_breakout[asset]={asset,market,at:t.at,end:t.closes,spot,target:spot-1,feeds:3,
+   breakout_preview:preview(spot,spot+.1,spot-.2),lanes:{early:{state:'Entry window ended',closed:5,wins:4,pnl:.4},
+    late:{state:'Holding to settlement',closed:2,wins:1,pnl:.1,current:{asset,lane:'late',market,side:'DOWN',observed:1601,closes:1900,ask:5200,fill:5300,cost:5500,entry_fee:200}}}};
+ }
+ return {d,now};
+}
+test('compact paper view derives six independent status cards from the original paper receipts',()=>{
+ const {d,now}=splitPacket(),r=Live.splitRounds(d,now,'');
+ assert.deepEqual(Object.keys(r),['BTC','ETH','SOL']);
+ assert.equal(r.BTC.preview.up,49120);assert.equal(r.BTC.lanes[0].trade.side,'UP');
+ assert.equal(r.BTC.lanes[0].trade.price,.53);assert.equal(r.BTC.lanes[1].trade,null);
+ assert.equal(r.BTC.lanes[1].status,'Confirming DOWN');
+ assert.equal(r.ETH.lanes[0].status,'Window ended · no paper entry');
+ assert.equal(r.ETH.lanes[1].trade.side,'DOWN');assert.equal(r.SOL.lanes[1].trade.entered,1601);
+ assert.equal(r.ETH.target,1500);assert.equal(Live.splitResults(d)[0].lanes[0].score.closed,90);
+});
+test('compact paper view clears stale, future, cross-market and invalid records without removing scores',()=>{
+ const {d,now}=splitPacket();
+ assert.ok(Object.values(Live.splitRounds(d,now,'Offline')).every(x=>!x.fresh));
+ d.last_tick.yes_bid=.05;let r=Live.splitRounds(d,now,'');assert.equal(r.BTC.fresh,false);assert.equal(r.ETH.fresh,true);
+ d.crypto_breakout.SOL.at=now-9;r=Live.splitRounds(d,now,'');assert.equal(r.SOL.fresh,false);assert.equal(r.SOL.lanes[1].trade,null);
+ const a=d.crypto_breakout.ETH;a.lanes.late.current.market='OTHER';r=Live.splitRounds(d,now,'');assert.equal(r.ETH.lanes[1].trade,null);
+ a.breakout_preview.spot=123;r=Live.splitRounds(d,now,'');assert.equal(r.ETH.preview.up,undefined);
+ a.lanes.late.current.market=a.market;a.lanes.late.current.observed=1605;r=Live.splitRounds(d,now,'');assert.equal(r.ETH.lanes[1].trade,null);
+ assert.equal(Live.splitResults(d)[0].lanes[0].score.closed,90);
+});
+test('compact paper card DOM preserves totals, shows distinct paper entries and removes stale conditions',()=>{
+ const {d,now}=splitPacket();
+ const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
+ const code=source.slice(source.indexOf(' function splitDashboard('),source.indexOf(' function toggleSplit('));
+ const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]}});
+ const boxes={splitBoard:el('div'),archiveBoard:el('div')},state={checked:now,key:''},document={body:{dataset:{}}};
+ const {num,pc,color,cash,cents,dir}=Live;
+ const render=new Function('Live','el','$','state','document','num','pc','color','cash','cents','dir','put','et',code+';return splitDashboard;')
+ (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String);
+ render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
+ assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
+ assert.match(text,/Fill 53¢/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
+ assert.equal(boxes.splitBoard.children.length,3);
+ render(d,now+10,false,'Offline');text=JSON.stringify(boxes.splitBoard);
+ assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
+});
