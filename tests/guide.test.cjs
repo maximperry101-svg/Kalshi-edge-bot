@@ -325,3 +325,15 @@ test('compact monitor keeps altcoin records separate and preserves a completed r
  const late=Live.splitModel(d,'ETH',1070,false,'');
  assert.equal(late.lanes[0].current,null);assert.equal(late.lanes[0].latest.pnl,.57);
 });
+
+test('two-contract comparison doubles only an open original strict paper receipt and fails closed',()=>{
+ const d=packet(),t=d.last_tick;
+ const q={lane:'consensus',strict:true,side:'UP',market:t.market,closes:t.closes,entered:1030,ask:.49,price:.50,entry_fee:.02};
+ const p=Live.doubleBreakoutPreview(q,t,1061,true);
+ assert.equal(p.quantity,2);assert.equal(p.paid,1.04);assert.equal(p.payout,2);assert.equal(p.profit,.96);assert.equal(p.loss,-1.04);assert.equal(p.currentAsk,.52);
+ for(const bad of [{...q,strict:false},{...q,lane:'trend'},{...q,late:true},{...q,market:'other'},{...q,exited:1050},{...q,entry_fee:null},{...q,exit_requested:1059},{...q,closes:2000}])assert.equal(Live.doubleBreakoutPreview(bad,t,1061,true),null);
+ assert.equal(Live.doubleBreakoutPreview(q,t,1070,true),null);
+ assert.equal(Live.doubleBreakoutPreview(q,t,1061,false),null);
+ assert.equal(Live.doubleBreakoutPreview(q,{...t,yes_ask:null},1061,true),null);
+ assert.equal(q.price,.50);
+});
