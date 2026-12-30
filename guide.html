@@ -29,6 +29,19 @@
 <noscript>This guide needs JavaScript to read the paper trader.</noscript>
 <section class="panel" aria-label="Paper entry notifications" style="padding:10px 12px;margin:8px 0">
  <button class="view-btn" id="paperAlerts" type="button" aria-pressed="false">Enable paper alerts</button>
+ <details style="padding-top:8px"><summary>Choose bots &amp; alert details</summary>
+ <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:4px">
+ <label style="padding:10px 0"><input id="alertBTCEarly" type="checkbox" autocomplete="off" checked> BTC Early</label>
+ <label style="padding:10px 0"><input id="alertBTCLate" type="checkbox" autocomplete="off" checked> BTC Late</label>
+ <label style="padding:10px 0"><input id="alertSOLEarly" type="checkbox" autocomplete="off" > SOL Early</label>
+ <label style="padding:10px 0"><input id="alertSOLLate" type="checkbox" autocomplete="off" > SOL Late</label>
+ <label style="padding:10px 0"><input id="alertETHEarly" type="checkbox" autocomplete="off" > ETH Early</label>
+ <label style="padding:10px 0"><input id="alertETHLate" type="checkbox" autocomplete="off" > ETH Late</label>
+ </div>
+ <label style="display:block;padding:9px 0"><input id="alertDetails" type="checkbox" autocomplete="off"> Show trade details on lock screen</label>
+ <p class="sub">Paper fills only. Coinbase prices may differ. Keep this tab open. Reloading resets alerts.</p>
+ <a style="color:inherit" href="https://www.coinbase.com/predictions/crypto/15%20min" target="_blank" rel="noopener noreferrer">Open Coinbase 15-minute markets</a>
+ </details>
  <p class="sub" id="paperAlertStatus" role="status">Off · optional phone alerts while Edge is open</p>
 </section>
 <section id="splitPanel" hidden aria-label="Split-screen paper monitor">

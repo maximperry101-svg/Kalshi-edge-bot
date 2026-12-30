@@ -356,3 +356,39 @@ test('paper alerts only on new verified open original strict entries',()=>{
  q.market=t.market;d.fresh=false;assert.equal(candidate(),null);
  d.fresh=true;t.yes_ask=null;assert.equal(candidate(),null);
 });
+
+test('independent fresh BTC breakout alerts',()=>{
+ const d=packet(),t=d.last_tick;t.at=1604;d.styles={after_id:1};
+ d.scalps.featured=[{id:2,lane:'consensus',market:t.market,entered:1599,closes:1900,ask:.52,price:.52,entry_fee:.02,side:'UP'}];
+ const r={market:t.market,observed:1602,closes:1900,side:'DOWN',ask:5700,fill:5800,entry_fee:200,cost:6000};
+ d.late_breakout={market:t.market,current:r};
+ const check=(seen=[],since=1580)=>Live.breakoutAlerts(d,1605,true,since,new Set(seen)).map(x=>x.strategy);
+ assert.deepEqual(check(),['Early','Late']);
+ assert.deepEqual(check([2]),['Late']);
+ assert.deepEqual(check([2,'late-'+t.market]),[]);
+ assert.deepEqual(check([],1603),[]);
+ for(const override of [{side:null},{market:'other'},{outcome:'UP'},{observed:1599},{observed:1607},{fill:null}]){
+ d.late_breakout.current={...r,...override};assert.deepEqual(check([2]),[]);}
+ d.late_breakout.current=r;t.at=1626;assert.deepEqual(Live.breakoutAlerts(d,1627,true,1580,new Set()),[]);
+});
+test('alt alerts verify market, lane, freshness and deduplicate independently',()=>{
+ const d={mode:'paper',crypto_breakout:{}};
+ for(const asset of ['ETH','SOL']){
+  const market='KX'+asset+'15M-TEST';
+  const current={asset,market,lane:'late',side:'DOWN',observed:1602,closes:1900,ask:5200,fill:5300,cost:5500,entry_fee:200};
+  d.crypto_breakout[asset]={market,asset,feeds:3,end:1900,at:1604,lanes:{late:{current}}};
+ }
+ const check=(seen=new Set())=>Live.extraBreakoutAlerts(d,1605,1600,seen);
+ assert.deepEqual(check().map(q=>q.asset),['ETH','SOL']);
+ assert.equal(check(new Set(check().map(q=>q.id))).length,0);
+ d.crypto_breakout.SOL.at=1590;assert.equal(check().length,1);d.crypto_breakout.SOL.at=1604;d.crypto_breakout.SOL.lanes.late.current.market='wrong';
+ d.crypto_breakout.ETH.lanes.late.current.outcome='DOWN';assert.equal(check().length,0);
+});
+test('protect details unless opted in and show paper prices and times',()=>{
+ const q={asset:'SOL',strategy:'Early',side:'DOWN',price:.56,entered:1020,closes:1500};
+ const hidden=Live.paperMessage(q,false,String),shown=Live.paperMessage(q,true,String);
+ assert.doesNotMatch(hidden.title+hidden.body,/UNDER|56¢/);
+ assert.match(shown.title,/SOL Early Breakout · Paper · UNDER/);
+ assert.match(shown.body,/56¢.*1020.*1500/);
+ assert.match(Live.paperMessage({...q,side:'UP'},true,String).title,/OVER/);
+});

@@ -227,6 +227,31 @@ const Live = (() => {
   }
   return alerts;
  }
+ function extraBreakoutAlerts(d,now,since,seen){
+  const alerts=[];
+  if(d?.mode!=='paper'||!num(now)||!num(since))return alerts;
+  for(const asset of ['ETH','SOL']){
+   const a=d.crypto_breakout?.[asset];
+   if(a?.asset!==asset||!a.market?.startsWith('KX'+asset+'15M-')||
+      ![a.at,a.end,a.feeds].every(num)||a.feeds<3||now-a.at>8||now<a.at-2||now>=a.end)continue;
+   for(const lane of ['early','late']){
+    const r=a.lanes?.[lane]?.current,id=asset+'-'+lane+'-'+a.market;
+    if(!r||r.asset!==asset||r.lane!==lane||r.market!==a.market||r.closes!==a.end||
+       r.resolved!=null||r.outcome!=null||seen.has(id))continue;
+    const q=lateReceipt(r),late=lane==='late';
+    if(!q||q.entered<since||q.entered>a.at||now-q.entered>20||
+       q.entered<a.end-(late?300:600)||q.entered>=a.end-(late?270:300)||
+       q.ask<=0||q.ask>=1||q.price<=0||q.entry_fee<0||q.price+q.entry_fee>=1)continue;
+    alerts.push({...q,asset,id,strategy:late?'Late':'Early'});
+   }
+  }
+  return alerts;
+ }
+ function paperMessage(q,details,et){
+  const side=q.side==='UP'?'OVER':'UNDER';
+  return {title:(q.asset||'BTC')+' '+q.strategy+' Breakout · Paper'+(details?' · '+side:''),
+   body:details?'Fill '+cents(q.price)+' · '+et(q.entered,true)+' ET · Ends '+et(q.closes)+' ET. Check current price.':'New paper entry. Open Edge to view.'};
+ }
  function lateReceipt(r){
   if(!r||!['UP','DOWN'].includes(r.side)||![r.observed,r.closes,r.ask,r.fill,r.entry_fee,r.cost].every(num))return null;
   const closed=['UP','DOWN'].includes(r.outcome)&&num(r.resolved)&&num(r.net);
@@ -301,7 +326,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,lateReceipt,splitModel,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,splitModel,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -736,7 +761,7 @@ if(typeof document!=='undefined') (()=>{
    const cell=el('div','','featured-metric');cell.append(el('small',label),el('b',v,tone));grid.append(cell);
   }
   panel.append(grid);
-  sub(panel,score?s.wins+' won · '+(s.losses??'—')+' lost · after modeled costs':'Waiting for verified score records.');
+  sub(panel,score?s.wins+' won · '+(s.losses??'—')+' lost · after modeled costs'+(s.closed&&num(s.pnl)?' · Avg net '+Live.net(s.pnl/s.closed)+'/trade':''):'Waiting for verified score records.');
   const status=el('div','','featured-status'),line=el('div','','lineup');
   line.append(el('strong','This round'),el('span',num(end)?et(end-900)+' – '+et(end)+' ET':'Waiting for round','study-status'));status.append(line);
   const left=current&&num(end)?Math.max(0,Math.ceil(end-timestamp())):null;
@@ -1322,25 +1347,33 @@ if(typeof document!=='undefined') (()=>{
    const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Not ready')),10000))]);
    await reg.showNotification('Edge · paper alerts enabled',{body:'Test notification. No money or orders involved.',tag:'edge-paper-test'});
    alertRegistration=reg;alertSince=timestamp();alertSeen.clear();
-   alertState('On · BTC Early + Late Breakout paper entries. Keep this tab open; background alerts may be delayed.');
+   alertState('On · selected paper entries. Keep this tab open; background alerts may be delayed.');
   }catch{
    alertRegistration=null;
    alertState('Could not enable alerts · open Edge directly and try again.');
   }finally{button.disabled=false}
  };
+ const enabledSince={};
+ for(const asset of ['BTC','ETH','SOL'])for(const strategy of ['Early','Late']){
+  const key=asset+strategy,box=$('alert'+key);
+  box.onchange=()=>{enabledSince[key]=timestamp()};
+ }
  function notifyPaper(d,t){
-  if(!canAlert()||!t)return;
-  for(const q of Live.breakoutAlerts(d,timestamp(),state.advanced,alertSince,alertSeen)){
-  alertSeen.add(q.id);
-  // Keep trade details out of lock-screen previews; notification is observational.
-  alertRegistration.showNotification('Edge · BTC '+q.strategy+' Breakout',{
-   body:'New paper entry. Open Edge to view.',
-   tag:'edge-paper-'+q.id
-  }).then(()=>alertState('On · last paper alert '+et(q.entered,true)+' ET. Keep this tab open.'))
+  if(!canAlert())return;
+  const now=timestamp(),alerts=t?Live.breakoutAlerts(d,now,state.advanced,alertSince,alertSeen):[];
+  alerts.push(...Live.extraBreakoutAlerts(d,now,alertSince,alertSeen));
+  for(const q of alerts){
+   const key=(q.asset||'BTC')+q.strategy;
+   if(!$('alert'+key).checked||q.entered<(enabledSince[key]||0))continue;
+   alertSeen.add(q.id);
+   const msg=Live.paperMessage(q,$('alertDetails').checked,et);
+   const options={body:msg.body,tag:'edge-paper-'+q.id,timestamp:q.entered*1000,data:{end:q.closes}};
+   if(Notification.maxActions>0)options.actions=[{action:'markets',title:'Coinbase'}];
+   alertRegistration.showNotification(msg.title,options)
+    .then(()=>alertState('On · last paper alert '+et(q.entered,true)+' ET. Keep this tab open.'))
     .catch(()=>alertState('Notification delivery failed · check Chrome permissions.'));
   }
  }
-
  function pause(reason){
   clearTimeout(timer);request?.abort();request=null;
   state.err=reason;state.advanced=false;state.previous=null;state.key='';render();
