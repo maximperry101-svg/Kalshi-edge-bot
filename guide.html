@@ -6,7 +6,37 @@
 <meta name="theme-color" content="#080c11">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<title>Edge | Bitcoin · 15 min</title>
+<title>Edge Bot</title>
+<link rel="manifest" href="/edge.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<script>
+(() => {
+ let pending;
+ const show = () => {
+  const button = document.getElementById('installEdge');
+  if (button) button.hidden = !pending || matchMedia('(display-mode: standalone)').matches;
+ };
+ window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  pending = event;
+  show();
+ });
+ window.addEventListener('appinstalled', () => { pending = null; show(); });
+ document.addEventListener('DOMContentLoaded', () => {
+  const button = document.getElementById('installEdge');
+  button.onclick = async () => {
+   if (!pending) return;
+   const prompt = pending;
+   pending = null;
+   show();
+   try { await prompt.prompt(); } catch { document.getElementById('installHelp').hidden = false; }
+  };
+  show();
+  if ('serviceWorker' in navigator && location.hostname.endsWith('.up.railway.app'))
+   navigator.serviceWorker.register('/paper-alerts-sw.js').catch(() => {});
+ });
+})();
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%234be3b3'/%3E%3Cpath d='M6 25l8-15h5l-8 15zm8 0 8-15h5l-8 15zm8 0 4-8 4 8z' fill='%230a1218'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/guide.css">
 <script type="module" async src="https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js"></script>
@@ -28,6 +58,8 @@
 <main class="shell">
 <noscript>This guide needs JavaScript to read the paper trader.</noscript>
 <section class="panel" aria-label="Paper entry notifications" style="padding:10px 12px;margin:8px 0">
+ <button class="view-btn" id="installEdge" type="button" hidden style="background:#4be3b3;color:#081814;padding:10px 14px;margin:4px 6px 4px 0;border-radius:9px;font-weight:700">Install Edge Bot</button>
+ <p class="sub" id="installHelp" hidden>Open Chrome’s menu and choose Install app or Add to Home screen.</p>
  <button class="view-btn" id="paperAlerts" type="button" aria-pressed="false">Enable paper alerts</button>
  <details style="padding-top:8px"><summary>Choose bots &amp; alert details</summary>
  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:4px">

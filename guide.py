@@ -156,9 +156,14 @@ def export(detail, now):
     return data
 
 
+# Only static installation metadata is available before private dashboard sign-in.
+APP_FILES = {"/edge.webmanifest": "application/manifest+json",
+             "/edge-192.png": "image/png", "/edge-512.png": "image/png"}
+
+
 def access_policy(path, authorization, *, dashboard_hash, admin_token, reviewer=False):
     """Return (allowed, challenge, private). The health probe has no trading data."""
-    if path == "/healthz":
+    if path == "/healthz" or path in APP_FILES:
         return True, None, False
     if path == "/account-check" and (reviewer or not (dashboard_hash or admin_token)):
         return False, 'Basic realm="Edge private dashboard", charset="UTF-8"', True
@@ -197,6 +202,9 @@ class H(BaseHTTPRequestHandler):
                 reviewer=bool(legacy.WATCH_URL))
             if not allowed:
                 status, body = 401, b'{"error":"Unauthorized"}'
+            elif path in APP_FILES:
+                content_type = APP_FILES[path]
+                body = (HERE / path[1:]).read_bytes()
             elif path == "/account-check":
                 body = json.dumps(account_read.status(), allow_nan=False).encode()
             elif path == "/opening.json":
