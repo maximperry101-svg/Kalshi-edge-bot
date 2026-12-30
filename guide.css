@@ -412,3 +412,18 @@ body.split-view #compactLabel{font-weight:700;font-size:.74rem}
 .split-decision b{display:block;font-size:.71rem;line-height:1.2}
 .split-decision small{margin-top:2px}
 .split-recorded{border:1px solid #52616e;border-radius:5px;padding:4px;background:#172330}
+
+/* Favorites are a presentation filter; archived and nonfavorite paper results remain accessible. */
+.favorite-board{display:grid;gap:9px;margin:8px 0}
+.favorite-board .split-card{padding:9px}
+.favorite-board .split-card-title{font-size:.95rem}
+.favorite-board .split-stats{font-size:1rem}
+.favorite-board .split-foot,.favorite-board .split-level{font-size:.75rem}
+.favorite-board .split-decision b{font-size:.86rem}
+.single-favorite{grid-template-columns:minmax(0,1fr)}
+.favorite-dropdown{border:1px solid var(--line);background:#111923;padding:7px;border-radius:8px;margin-top:5px;min-width:0}
+.favorite-dropdown summary{font-size:.77rem;font-weight:700;cursor:pointer;color:var(--sub)}
+.favorite-dropdown[open]>summary{margin-bottom:6px}
+.favorite-dropdown .split-group{margin-top:5px}
+.favorite-dropdown>.split-round-head{padding:6px 0;font-size:.76rem}
+.favorite-detail-button{margin-top:5px;font-size:.72rem;padding:6px;white-space:normal}
