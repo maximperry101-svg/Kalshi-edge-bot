@@ -429,3 +429,16 @@ test('restore selected paper alerts silently, honor off and revoked permission',
  assert.equal(p.canAlert(),true);await p.$('paperAlerts').onclick();
  p=launch();await flush();assert.equal(p.canAlert(),false);assert.equal(sent.length,2);
 });
+
+test('additional market cards expose only delayed, aggregate historical research',()=>{
+ const d=packet(),r={markets:10,closed:3,wins:2,losses:1,flat:0,pnl:.3,current:{side:'UP'}};
+ d.historical_breakout={version:'historical-breakout-v1',latest_settlement:1000,assets:{BNB:{early:r}}};
+ const rows=Live.archivedResults(d,100000);
+ assert.deepEqual(rows.map(a=>a.asset),['BNB','DOGE','HYPE','NEAR','XRP','ZEC']);
+ assert.equal(rows[0].lanes[0].score.pnl,.3);
+ assert.equal(rows[0].lanes[0].markets,10);
+ assert.equal(rows[0].lanes[1].score,null);
+ assert.ok(!/side|current|ask/.test(JSON.stringify(rows)));
+ assert.ok(Live.archivedResults(d,2000).every(a=>a.lanes.every(l=>l.score===null)));
+ assert.ok(Live.archivedResults({...d,mode:'live'},100000).every(a=>a.lanes.every(l=>l.score===null)));
+});

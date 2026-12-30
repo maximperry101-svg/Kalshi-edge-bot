@@ -388,3 +388,7 @@ body.split-view #compactLabel{font-weight:700;font-size:.74rem}
 .split-foot{display:block;font-size:.64rem;line-height:1.25;color:var(--sub)}
 .split-note{font-size:.64rem;color:var(--sub);margin-top:5px;text-align:center}
 @media(max-width:340px){body.split-view .brand{display:none}.split-card{padding:4px}.split-card-title{font-size:.72rem}}
+
+#archivedStudy{margin-top:8px;padding:8px}
+#archivedStudy summary{font-size:.77rem;font-weight:700}
+#archiveBoard{display:grid;gap:5px}

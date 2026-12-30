@@ -28,6 +28,7 @@ import active_round
 import breakout_lab
 import late_breakout
 import crypto_breakout
+import historical_breakout
 import opening
 import paper_lab
 import scalps
@@ -130,7 +131,8 @@ def export(detail, now):
                                       "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
-    data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now))
+    data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now),
+                historical_breakout=historical_breakout.read_report(now))
     if not valid:
         data["entry_ready"]=False
         if data.get("late_breakout"):

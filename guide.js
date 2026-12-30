@@ -274,6 +274,17 @@ const Live = (() => {
    return {asset,name,lanes:[{label:'Early',score:score(early)},{label:'Late',score:score(late)}]};
   });
  }
+ function archivedResults(d,now){
+  const a=d?.mode==='paper'?d.historical_breakout:null;
+  const valid=a?.version==='historical-breakout-v1'&&num(now)&&num(a.latest_settlement)&&a.latest_settlement<=now-86400;
+  return [['BNB','BNB'],['DOGE','Dogecoin'],['HYPE','Hyperliquid'],['NEAR','NEAR'],['XRP','XRP'],['ZEC','Zcash']].map(([asset,name])=>({
+   asset,name,lanes:['early','late'].map(l=>{
+    const r=valid?a.assets?.[asset]?.[l]:null;
+    const good=Number.isInteger(r?.markets)&&r.markets>0&&Number.isInteger(r.closed)&&r.closed>=0&&r.closed<=r.markets&&Number.isInteger(r.wins)&&r.wins>=0&&r.wins<=r.closed&&num(r.pnl);
+    return {label:l==='early'?'Early':'Late',score:good?laneScore(r):null,markets:good?r.markets:null};
+   })
+  }));
+ }
  function windowResults(d,lane){
   const t=d?.last_tick;
   const completed=currentTrades(d).filter(q=>q.lane===lane&&num(q.exited)&&q.exited>=q.entered&&q.exited<=t.at&&num(q.pnl)).sort((a,b)=>a.exited-b.exited);
@@ -300,7 +311,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,splitResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,splitResults,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1176,11 +1187,11 @@ if(typeof document!=='undefined') (()=>{
   for(const [name,p] of prices)row(sources,name,cash(p));
  }
  function splitDashboard(d,now,ok,err){
-  const m=Live.splitResults(d),host=$('splitBoard');
+  const m=Live.splitResults(d),archive=Live.archivedResults(d,now),host=$('splitBoard');
   document.body.dataset.active=d?.mode==='paper'&&!err?'yes':'no';
   put('assetName','All markets');
   put('feed',err?'Cached':d?.mode==='paper'?'Results':'Checking');
-  const key=JSON.stringify(['split',m]);
+  const key=JSON.stringify(['split',m,archive]);
   if(state.key===key)return;
   state.key=key;
   host.replaceChildren();
@@ -1201,6 +1212,23 @@ if(typeof document!=='undefined') (()=>{
     pair.append(card);
    }
    section.append(pair);host.append(section);
+  }
+   const history=$('archiveBoard');history.replaceChildren();
+  for(const group of archive){
+   const section=el('section','','split-group');
+   section.append(el('h2',group.name+(group.name!==group.asset?' · '+group.asset:''),'split-group-head'));
+   const pair=el('div','','split-pair');
+   for(const l of group.lanes){
+    const card=el('article','','split-card'),s=l.score;
+    card.append(el('strong',l.label+' Breakout','split-card-title'));
+    if(s&&s.closed){
+     const stats=el('div','','split-stats');
+     stats.append(el('b',pc(s.rate)+' wins'),el('b',Live.compactMoney(s.pnl,true),color(s.pnl)));
+     card.append(stats,el('small',s.closed+' closed / '+l.markets+' archived markets','split-foot'));
+    }else card.append(el('small',s?'No closed trades · '+l.markets+' markets':'Archive needed','split-foot'));
+    pair.append(card);
+   }
+   section.append(pair);history.append(section);
   }
  }
  function toggleSplit(){
