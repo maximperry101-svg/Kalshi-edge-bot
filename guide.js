@@ -82,6 +82,19 @@ const Live = (() => {
   const fees=num(q.entry_fee)&&(!closed||num(q.exit_fee))?q.entry_fee+(closed?q.exit_fee:0):null;
   return {paid,received,fees,profit:closed&&num(q.pnl)?q.pnl:null};
  }
+ // Read-only comparison of the original single-contract paper receipt.
+ // Never recompute a signal or submit an order, and never infer a live fill.
+ function doubleBreakoutPreview(q,t,now,verified){
+  if(!verified||!q||!t||q.lane!=='consensus'||q.strict!==true||q.late||q.asset||
+     !['UP','DOWN'].includes(q.side)||q.market!==t.market||q.closes!==t.closes||
+     ![q.entered,q.ask,q.price,q.entry_fee,t.opened,t.at,t.closes,now].every(num)||
+     q.entered<t.opened||q.entered>t.at||now<t.at-2||now-t.at>8||now>=t.closes||q.exited!=null||q.exit_requested!=null||
+     q.ask<=0||q.ask>=1||q.price<=0||q.price>=1||q.entry_fee<0||q.price+q.entry_fee>=1)return null;
+  const currentAsk=q.side==='UP'?t.yes_ask:t.no_ask;
+  if(!num(currentAsk)||currentAsk<=0||currentAsk>=1)return null;
+  const paid=q.price+q.entry_fee;
+  return {quantity:2,paid:2*paid,payout:2,profit:2*(1-paid),loss:-2*paid,currentAsk};
+ }
  function sizedCashflows(q,closed){
   if(![1,2,5].includes(q?.paper_stake))return null;
   const cf=paperCashflows(q,closed);
@@ -261,7 +274,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,lateReceipt,splitModel,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,lateReceipt,splitModel,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -762,6 +775,20 @@ if(typeof document!=='undefined') (()=>{
   else reason='Live prices are not verified. Last recorded trades remain visible.';
   breakoutCard(host,{title:'Early Breakout',subtitle:'Paper only · original strict opening-range rules',score,end,current,clockId:'featuredClock',action,reason,
    records:q.current,pending:q.pending,empty:'No paper entry recorded this round.',latest:q.history[0]});
+  const preview=el('div','','featured-status');
+  preview.append(el('strong','Two-contract comparison · paper estimate'));
+  const doubled=Live.doubleBreakoutPreview(currentOpen,d?.last_tick,timestamp(),current);
+  if(doubled){
+   sub(preview,'Original paper entry: '+currentOpen.side+' · '+cents(currentOpen.ask));
+   row(preview,'2 contracts · modeled cost',cash(doubled.paid),'','detail');
+   row(preview,'If correct at settlement',dollars(doubled.profit),'up','detail');
+   row(preview,'If incorrect at settlement',dollars(doubled.loss),'down','detail');
+   row(preview,'Current ask per contract',cents(doubled.currentAsk),'','detail');
+   sub(preview,'Calculated from the recorded paper entry, not a live fill. Current prices and fees may differ.');
+  }else sub(preview,'Waiting for an open original strict paper trade and verified prices.');
+  sub(preview,'No order is sent. Original one-contract ledger unchanged.');
+  host.lastElementChild.append(preview);
+
   const late=d?.late_breakout,r=late?.market===market?late.current:null,ticket=Live.lateReceipt(r),last=Live.lateReceipt(late?.latest_trade||late?.latest);
   const lateScore=late?{closed:late.trades,wins:late.wins,losses:late.trades-late.wins,flat:0,pnl:late.net}:null;
   const previous=last&&last.market!==market?last:null;
