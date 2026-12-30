@@ -57,7 +57,7 @@
 </div></nav>
 <main class="shell">
 <noscript>This guide needs JavaScript to read the paper trader.</noscript>
-<section class="panel" aria-label="Paper entry notifications" style="padding:10px 12px;margin:8px 0">
+<section id="paperAlertPanel" class="panel" aria-label="Paper entry notifications" style="padding:10px 12px;margin:8px 0">
  <button class="view-btn" id="installEdge" type="button" hidden style="background:#4be3b3;color:#081814;padding:10px 14px;margin:4px 6px 4px 0;border-radius:9px;font-weight:700">Install Edge Bot</button>
  <p class="sub" id="installHelp" hidden>Open Chrome’s menu and choose Install app or Add to Home screen.</p>
  <button class="view-btn" id="paperAlerts" type="button" aria-pressed="false">Enable paper alerts</button>
@@ -76,20 +76,9 @@
  </details>
  <p class="sub" id="paperAlertStatus" role="status">Checking alert settings…</p>
 </section>
-<section id="splitPanel" hidden aria-label="Split-screen paper monitor">
- <div class="split-controls"><div class="split-assets" aria-label="Choose cryptocurrency">
-  <button id="splitBTC" type="button" aria-pressed="true">BTC</button>
-  <button id="splitETH" type="button" aria-pressed="false">ETH</button>
-  <button id="splitSOL" type="button" aria-pressed="false">SOL</button>
- </div><strong id="splitClock">—:—</strong></div>
- <div class="split-market">
-  <div><span>Spot</span><b id="splitSpot">—</b></div>
-  <div><span>Target</span><b id="splitTarget">—</b></div>
-  <div><span class="up">UP ask</span><b id="splitUp">—</b></div>
-  <div><span class="down">DOWN ask</span><b id="splitDown">—</b></div>
- </div>
+<section id="splitPanel" hidden aria-label="Split-screen paper results">
  <div id="splitBoard"></div>
- <p class="split-note">Paper only · 1 contract · modeled costs</p>
+ <p class="split-note">Closed paper trades · one contract · after modeled costs</p>
 </section>
 <div id="board">
  <section id="activeRounds" class="panel main-view" aria-label="Breakout paper traders and study records"></section>

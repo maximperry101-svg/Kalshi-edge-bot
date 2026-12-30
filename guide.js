@@ -261,44 +261,18 @@ const Live = (() => {
    exit_price:closed?Number(r.side===r.outcome):null,exit_fee:closed?0:null,
    reason:closed?'Official settlement':r.reason,late:true};
  }
- // A paper-only monitor; no forecast is promoted into a recorded position.
- function splitModel(d,asset,now,btcVerified,err){
-  const btc=asset==='BTC',t=d?.last_tick,a=d?.crypto_breakout?.[asset];
-  const src=btc?t:a,at=src?.at,end=btc?src?.closes:src?.end;
-  const fresh=!!(!err&&src?.market?.startsWith('KX'+asset+'15M-')&&num(at)&&now-at>=-2&&now-at<=8&&num(end)&&now<end&&
-    (btc?btcVerified&&d.fresh:true));
-  const market=fresh?src.market:null;
-  const valid=q=>q&&typeof q.market==='string'&&q.market.startsWith('KX'+asset+'15M-')&&['UP','DOWN'].includes(q.side)&&num(q.entered)&&num(q.closes)&&num(q.price)&&num(q.entry_fee);
-  const clean=q=>valid(q)?({...q,mark:fresh&&q.market===market&&num(q.mark)?q.mark:null}):null;
-  function lane(label,score,record,prior,latest,state,reason){
-   const current=clean(record),pending=clean(prior),last=clean(latest);
-   const q=current&&current.market===market?current:null;
-   const awaiting=pending&&!closedPaper(pending)&&pending.market!==market?pending:null;
-   return {label,score:laneScore(score),current:q,pending:awaiting,
-    latest:last&&closedPaper(last)&&last.market!==market?last:null,
-    state:fresh?(q?(closedPaper(q)?'Trade complete':'Holding to result'):awaiting?'Awaiting prior result':state||'Watching'):'Feed paused',
-    reason:fresh?reason||'':''};
-  }
-  const lanes=[];
-  if(btc){
-   const rows=featuredRecords(d,market),strict=d?.scalps?.lanes?.consensus;
-   lanes.push(lane('Early',scores(d,false)?.scalps?.lanes?.consensus,rows.current.at(-1),
-      rows.pending.at(-1),rows.history[0],strict?.state,d?.guide?.reason));
-   const l=d?.late_breakout,r=l?.market===market?l.current:null,q=lateReceipt(r),last=lateReceipt(l?.latest_trade||l?.latest);
-   lanes.push(lane('Late',l?{closed:l.trades,wins:l.wins,losses:l.trades-l.wins,flat:0,pnl:l.net}:null,
-      q,last,last,l?.state,r?.reason));
-  }else{
-   for(const name of ['early','late']){
-    const l=a?.lanes?.[name],q=lateReceipt(l?.current),last=lateReceipt(l?.latest);
-    const pending=(l?.pending||[]).map(lateReceipt).filter(Boolean)[0]||last;
-    const recent=(l?.recent||[]).map(lateReceipt).filter(Boolean).find(closedPaper)||last;
-    lanes.push(lane(name==='early'?'Early':'Late',l,q,pending,recent,l?.state,l?.reason));
-   }
-  }
-  const yes=fresh&&num(src?.yes_bid)&&num(src?.no_bid)?(btc?src.yes_ask:1-src.no_bid):null;
-  const no=fresh&&num(src?.yes_bid)&&num(src?.no_bid)?(btc?src.no_ask:1-src.yes_bid):null;
-  return {fresh,market,at:fresh?at:null,end:fresh?end:null,spot:fresh?(btc?t.btc:a.spot):null,target:fresh?src.target:null,
-    yes:num(yes)&&yes>0&&yes<1?yes:null,no:num(no)&&no>0&&no<1?no:null,lanes};
+ // Compact mode compares closed paper results only, with independent lanes.
+ function splitResults(d){
+  const paper=d?.mode==='paper'?d:null;
+  const score=a=>Number.isInteger(a?.closed)&&a.closed>=0&&Number.isInteger(a?.wins)&&a.wins>=0&&a.wins<=a.closed?laneScore(a):null;
+  const l=paper?.late_breakout;
+  const strict=paper?.styles||paper?.period;
+  return [['BTC','Bitcoin'],['ETH','Ethereum'],['SOL','Solana']].map(([asset,name])=>{
+   const a=paper?.crypto_breakout?.[asset]?.lanes;
+   const early=asset==='BTC'?strict?.lanes?.consensus:a?.early;
+   const late=asset==='BTC'?(l?{closed:l.trades,wins:l.wins,losses:l.trades-l.wins,flat:0,pnl:l.net}:null):a?.late;
+   return {asset,name,lanes:[{label:'Early',score:score(early)},{label:'Late',score:score(late)}]};
+  });
  }
  function windowResults(d,lane){
   const t=d?.last_tick;
@@ -326,7 +300,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,splitModel,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,splitResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1202,52 +1176,31 @@ if(typeof document!=='undefined') (()=>{
   for(const [name,p] of prices)row(sources,name,cash(p));
  }
  function splitDashboard(d,now,ok,err){
-  const m=Live.splitModel(d,state.asset,now,ok,err),host=$('splitBoard');
-  document.body.dataset.active=m.fresh?'yes':'no';
-  put('assetName',state.asset);
-  put('feed',m.fresh?'Live · '+Math.max(0,Math.floor(now-m.at))+'s':err?'Paused':'Checking');
-  const left=m.fresh?Math.max(0,Math.ceil(m.end-now)):null;
-  put('splitClock',left===null?'—:—':pad(Math.floor(left/60))+':'+pad(left%60),left!==null&&left<=60?'down':'');
-  const key=JSON.stringify([state.asset,m]);
+  const m=Live.splitResults(d),host=$('splitBoard');
+  document.body.dataset.active=d?.mode==='paper'&&!err?'yes':'no';
+  put('assetName','All markets');
+  put('feed',err?'Cached':d?.mode==='paper'?'Results':'Checking');
+  const key=JSON.stringify(['split',m]);
   if(state.key===key)return;
   state.key=key;
-  for(const asset of ['BTC','ETH','SOL'])press('split'+asset,state.asset===asset);
-  put('splitTarget',m.fresh?cash(m.target,state.asset==='SOL'?4:2):'—');
-  put('splitSpot',m.fresh?cash(m.spot,state.asset==='SOL'?4:2):'—');
-  put('splitUp',cents(m.yes));put('splitDown',cents(m.no));
   host.replaceChildren();
-  const fmt=Live.compactMoney;
-  const shortState=s=>({'Building 5m range':'Building 5m range','Building the first 5m range':'Building 5m range','Window passed':'Entry window ended','Waiting for five minutes left':'Waiting for final 5m','Window limit':'Round limit reached','Checkpoint recorded':'Checkpoint recorded','Watching':'Watching market'}[s]||s);
-  for(const l of m.lanes){
-   const card=el('article','','split-card');
-   const heading=el('div','','split-card-head');
-   heading.append(el('strong',l.label+' Breakout'),el('small',l.score.closed?pc(l.score.rate)+' wins · '+fmt(l.score.pnl,true):'No closed trades'));
-   card.append(heading);
-   const q=l.current||l.pending;
-   if(q){
-    const closed=Live.closedPaper(q),prior=!l.current;
-    const amount=Live.paperCashflows(q,closed);
-    const status=closed?Live.paperOutcome(q.pnl):prior?(m.fresh?'Prior · pending':'Recorded · paused'):m.fresh?'PAPER OPEN':'DATA PAUSED';
-    const main=el('div','','split-direction');
-    main.append(el('strong',q.side,dir(q.side)),el('span',status,closed?color(q.pnl):''));
-    card.append(main);
-    const metrics=el('div','','split-card-metrics');
-    for(const [label,value,tone] of [['Entry',cents(q.ask),''],['Paid',fmt(amount.paid),''],
-       [closed?'Net result':'Est. net',closed?fmt(q.pnl,true):m.fresh&&!prior?fmt(q.mark,true):'—',closed?color(q.pnl):m.fresh&&!prior?color(q.mark):'']]){
-     const cell=el('div','','split-metric');cell.append(el('small',label),el('b',value,tone));metrics.append(cell);
-    }
-    card.append(metrics);
-    card.append(el('small','Buy '+et(q.entered,true)+' ET'+(closed?' · Closed '+et(q.exited,true)+' ET':''),'split-time'));
-   }else{
-    card.append(el('div',shortState(l.state),'split-wait'));
-    card.append(el('small','No current paper entry','split-time'));
+  for(const group of m){
+   const section=el('section','','split-group');
+   section.append(el('h2',group.name+' · '+group.asset,'split-group-head'));
+   const pair=el('div','','split-pair');
+   for(const l of group.lanes){
+    const card=el('article','','split-card'),s=l.score;
+    card.append(el('strong',l.label+' Breakout','split-card-title'));
+    if(s&&s.closed){
+     const stats=el('div','','split-stats');
+     stats.append(el('b',pc(s.rate)+' wins'),el('b',Live.compactMoney(s.pnl,true),num(s.pnl)?color(s.pnl):''));
+     card.append(stats);
+     const counts=s.losses===null?s.closed+' closed · '+s.wins+'W':s.closed+' closed · '+s.wins+'W '+s.losses+'L'+(s.flat?' '+s.flat+'E':'');
+     card.append(el('small',counts,'split-foot'));
+    }else card.append(el('small',s?'No closed trades':'Waiting for results','split-foot'));
+    pair.append(card);
    }
-   if(l.latest){
-    const last=el('div','','split-last');
-    last.append(el('span','Last closed · '+l.latest.side+' · '+et(l.latest.exited)+' ET'),el('b',Live.paperOutcome(l.latest.pnl)+' '+fmt(l.latest.pnl,true),color(l.latest.pnl)));
-    card.append(last);
-   }
-   host.append(card);
+   section.append(pair);host.append(section);
   }
  }
  function toggleSplit(){
@@ -1489,7 +1442,6 @@ if(typeof document!=='undefined') (()=>{
   state.tab=tab;$('content').scrollTop=0;state.key='';render();
  };
  $('compact').onclick=toggleSplit;
- for(const asset of ['BTC','ETH','SOL'])$('split'+asset).onclick=()=>{state.asset=asset;state.key='';render()};
  document.addEventListener('visibilitychange',()=>{pause('Refreshing');if(!document.hidden||canAlert())poll()});
  window.addEventListener('offline',()=>pause('Offline · signals paused'));
  window.addEventListener('online',()=>{pause('Refreshing');poll()});

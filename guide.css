@@ -361,11 +361,11 @@ body.tight #activeRounds .breakout-card{padding:9px}
 .crypto-selector button{flex:1;min-width:0;text-align:center}
 .top h1 #assetName{font:inherit;color:inherit}
 
-/* Phone multitasking monitor: only the current market and two recorded paper lanes. */
+/* Compact paper scorecard: all assets and both independent lanes. */
 #compact{width:auto;min-width:44px;padding:3px 6px;display:flex;flex-direction:column;justify-content:center;gap:0;font-size:.64rem;line-height:1.1}
 #compact svg{width:17px;height:17px}
 body.tight #compact{width:auto;min-width:44px}
-body.split-view .primary-nav,body.split-view footer,body.split-view #notes{display:none!important}
+body.split-view .primary-nav,body.split-view footer,body.split-view #notes,body.split-view #paperAlertPanel{display:none!important}
 body.split-view .shell{width:min(100% - 12px,800px)}
 body.split-view .top{height:36px;gap:7px}
 body.split-view .brand{font-size:.95rem;gap:4px}
@@ -378,30 +378,13 @@ body.split-view #compact{height:30px;min-width:36px;border-radius:5px}
 body.split-view #compact svg{display:none}
 body.split-view #compactLabel{font-weight:700;font-size:.74rem}
 #splitPanel{padding-top:5px}
-.split-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
-.split-assets{display:flex;gap:4px}
-.split-assets button{min-height:29px;min-width:49px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;font-size:.73rem;color:var(--sub);font-weight:700}
-.split-assets button[aria-pressed=true]{background:#19352f;border-color:var(--up);color:var(--up)}
-#splitClock{font-size:1.1rem}
-.split-market{display:grid;grid-template-columns:1.15fr 1.15fr .8fr .8fr;gap:3px;padding:5px 6px;background:#101b24;border:1px solid var(--line);border-radius:7px;margin-bottom:5px}
-.split-market>div{min-width:0}
-.split-market span,.split-metric small{display:block;font-size:.58rem;line-height:1.1;color:var(--sub);white-space:nowrap}
-.split-market b{display:block;font-size:.78rem;overflow-wrap:anywhere}
-#splitBoard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#splitBoard{display:grid;gap:5px}
+.split-group{min-width:0}
+.split-group-head{font-size:.73rem;line-height:1.2;margin:2px 0 4px;color:var(--sub);font-weight:700}
+.split-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 .split-card{border:1px solid var(--line);background:#101822;border-radius:8px;padding:6px;min-width:0}
-.split-card-head strong,.split-card-head small{display:block}
-.split-card-head strong{font-size:.78rem;line-height:1.2}
-.split-card-head small,.split-time,.split-last{font-size:.61rem;line-height:1.25;color:var(--sub)}
-.split-card-head small{margin-top:2px}
-.split-direction{display:flex;justify-content:space-between;align-items:center;gap:3px;margin:4px 0}
-.split-direction strong{font-size:1.18rem;line-height:1.1}
-.split-direction span{font-size:.6rem;font-weight:700;text-align:right}
-.split-wait{font-weight:700;font-size:.83rem;line-height:1.2;margin:6px 0 2px;min-height:2em}
-.split-card-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin-bottom:3px}
-.split-metric b{display:block;font-size:.77rem;line-height:1.25;overflow-wrap:anywhere}
-.split-time{display:block}
-.split-last{margin-top:5px;padding-top:4px;border-top:1px solid var(--line)}
-.split-last span,.split-last b{display:block}
-.split-last b{font-size:.7rem}
-.split-note{font-size:.61rem;color:var(--sub);margin-top:4px;text-align:center}
-@media(max-width:310px){body.split-view .brand{display:none}.split-assets button{min-width:40px;padding:3px 6px}.split-market b{font-size:.68rem}.split-card{padding:4px}.split-card-head strong{font-size:.72rem}}
+.split-card-title{display:block;font-size:.76rem;line-height:1.2}
+.split-stats{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 5px;margin:3px 0;font-size:.85rem;line-height:1.2}
+.split-foot{display:block;font-size:.64rem;line-height:1.25;color:var(--sub)}
+.split-note{font-size:.64rem;color:var(--sub);margin-top:5px;text-align:center}
+@media(max-width:340px){body.split-view .brand{display:none}.split-card{padding:4px}.split-card-title{font-size:.72rem}}
