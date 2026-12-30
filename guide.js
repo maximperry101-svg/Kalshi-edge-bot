@@ -338,6 +338,24 @@ const Live = (() => {
   }
   return out;
  }
+ // User-selected display favorites; selection is not a forecast or a strategy change.
+ const favoriteKeys=new Set(['BTCEarly','BTCLate','ETHLate','SOLEarly']);
+ function favoriteGroups(d,favorites=true){
+  return splitResults(d).map(g=>({...g,lanes:g.lanes.map((l,index)=>({...l,index})).filter(l=>favoriteKeys.has(g.asset+l.label)===favorites)})).filter(g=>g.lanes.length);
+ }
+ function favoriteRecent(d,asset,label,now){
+  if(d?.mode!=='paper'||!num(now))return [];
+  let rows=[];
+  if(asset==='BTC'){
+   rows=label==='Early'?featuredRecords(d,null).history:[lateReceipt(d.late_breakout?.latest_trade||d.late_breakout?.latest)];
+  }else{
+   const key=label.toLowerCase(),lane=d.crypto_breakout?.[asset]?.lanes?.[key];
+   rows=(Array.isArray(lane?.recent)?lane.recent:[]).filter(r=>r?.asset===asset&&r.lane===key).map(lateReceipt);
+  }
+  return rows.filter(q=>q&&typeof q.market==='string'&&q.market.startsWith('KX'+asset+'15M-')&&
+   ['UP','DOWN'].includes(q.side)&&num(q.price)&&q.price>0&&q.price<1&&closedPaper(q)&&q.exited<=now)
+   .sort((a,b)=>b.exited-a.exited).slice(0,3).map(q=>({side:q.side,price:q.price,entered:q.entered,exited:q.exited,pnl:q.pnl}));
+ }
  function archivedResults(d,now){
   const a=d?.mode==='paper'?d.historical_breakout:null;
   const valid=a?.version==='historical-breakout-v1'&&num(now)&&num(a.latest_settlement)&&a.latest_settlement<=now-86400;
@@ -375,7 +393,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,favoriteGroups,favoriteRecent,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -386,7 +404,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={split:new URLSearchParams(location.search).get('view')==='split',asset:'BTC',lifetime:false,d:null,previous:null,advanced:false,checked:null,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'consensus',historyType:'strict',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set()};
+ const state={split:new URLSearchParams(location.search).get('view')==='split',asset:'FAV',lifetime:false,d:null,previous:null,advanced:false,checked:null,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'consensus',historyType:'strict',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set(),favoriteDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -880,11 +898,16 @@ if(typeof document!=='undefined') (()=>{
  }
  function featuredDashboard(host,d,current,market){
   const selector=el('div','','study-filters crypto-selector');
-  for(const [asset,label] of [['BTC','Bitcoin'],['ETH','Ethereum'],['SOL','Solana']]){
+  for(const [asset,label] of [['FAV','Favorites'],['BTC','Bitcoin'],['ETH','Ethereum'],['SOL','Solana']]){
    const b=el('button',label);b.type='button';b.setAttribute('aria-pressed',String(state.asset===asset));
    b.onclick=()=>{state.asset=asset;state.key='';render();};selector.append(b);
   }
   host.append(selector);
+  if(state.asset==='FAV'){
+   const panel=el('div','','favorite-board');
+   panel.append(el('h2','Your four favorite paper traders','group-title'));
+   renderFavoriteGroups(panel,d,timestamp(),state.err,true);host.append(panel);return;
+  }
   if(state.asset!=='BTC'){cryptoDashboard(host,d,state.asset);return;}
 
   const q=Live.featuredRecords(d,market),score=Live.scores(d,false)?.scalps?.lanes?.consensus,l=d?.scalps?.lanes?.consensus;
@@ -1272,19 +1295,14 @@ if(typeof document!=='undefined') (()=>{
   const sources=advanced('sources','Individual exchange readings','Each value is a sampled exchange price in USD. They can differ from one another and from Kalshi’s settlement index.');
   for(const [name,p] of prices)row(sources,name,cash(p));
  }
- function splitDashboard(d,now,ok,err){
-  const m=Live.splitResults(d),archive=Live.archivedResults(d,now),live=Live.splitRounds(d,now,err),host=$('splitBoard');
-  const status=Live.resultsStatus(d,now,state.checked,err);
-  document.body.dataset.active=status.label==='Results'?'yes':'no';
-  put('assetName','All markets');
-  put('feed',status.label);
-  put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
-
-  const key=JSON.stringify(['split',m,archive,live]);
-  if(state.key===key)return;
-  state.key=key;
-  host.replaceChildren();
-  for(const group of m){
+ function favoriteDropdown(key,label){
+  const detail=el('details','','favorite-dropdown');
+  detail.open=state.favoriteDetails.has(key);
+  detail.addEventListener('toggle',()=>{if(detail.open)state.favoriteDetails.add(key);else state.favoriteDetails.delete(key);});
+  detail.append(el('summary',label));return detail;
+ }
+ function renderPaperGroups(host,groups,live,full,d,now){
+  for(const group of groups){
    const section=el('section','','split-group');
    const round=live[group.asset],places=group.asset==='BTC'?2:5;
    const head=el('div','','split-round-head');
@@ -1306,8 +1324,9 @@ if(typeof document!=='undefined') (()=>{
     }
    }else levels.append(el('small',round.fresh?(p?.reason||'Awaiting verified opening range'):'Live data paused · prior totals retained','split-foot'));
    section.append(levels);
-   const pair=el('div','','split-pair');
-   for(const [i,l] of group.lanes.entries()) {
+   const pair=el('div','','split-pair'+(group.lanes.length===1?' single-favorite':''));
+   for(const l of group.lanes) {
+    const i=l.index;
     const card=el('article','','split-card'),s=l.score;
     card.append(el('strong',l.label+' Breakout','split-card-title'));
     if(s&&s.closed){
@@ -1324,10 +1343,49 @@ if(typeof document!=='undefined') (()=>{
       el('small','Fill '+cents(q.price)+' · '+et(q.entered,true)+' ET','split-foot'));
     }else decision.append(el('b',round.fresh?'No current paper entry':'Paper status unavailable'),el('small',current.status,'split-foot'));
     card.append(decision);
+    if(full){
+     const detail=favoriteDropdown('details-'+group.asset+l.label,'More paper details');
+     if(s&&s.closed&&num(s.pnl))detail.append(el('small','Average net '+Live.paperDollars(s.pnl/s.closed,true)+' per closed paper trade','split-foot'));
+     detail.append(el('small',l.label==='Early'?'Paper entry window: minutes 5–10':'Paper checkpoint: minute 10 through 10:30','split-foot'));
+     detail.append(el('small','Paper model holds through official settlement; price condition alone is not an entry.','split-foot'));
+     const history=Live.favoriteRecent(d,group.asset,l.label,now);
+     if(history.length){detail.append(el('b','Recent closed paper trades','split-foot'));for(const q of history)detail.append(el('small',q.side+' · '+cents(q.price)+' · '+Live.paperDollars(q.pnl,true)+' · '+et(q.exited)+' ET',color(q.pnl)+' split-foot'));}
+     else detail.append(el('small','No recent closed receipts in this snapshot. Full coin details remain available.','split-foot'));
+     const btn=el('button','Full '+group.name+' paper history','favorite-detail-button');btn.type='button';
+     btn.onclick=()=>{state.asset=group.asset;state.key='';render();};detail.append(btn);
+     card.append(detail);
+    }
     pair.append(card);
    }
    section.append(pair);host.append(section);
   }
+ }
+ function renderFavoriteGroups(host,d,now,err,full=false){
+  const live=Live.splitRounds(d,now,err);
+  renderPaperGroups(host,Live.favoriteGroups(d,true),live,full,d,now);
+  const other=favoriteDropdown(full?'other-full':'other-split','Other paper traders · expand');
+  renderPaperGroups(other,Live.favoriteGroups(d,false),live,full,d,now);
+  const scored=d?.mode==='paper'?(d.styles||d.period):null;
+  for(const k of ['trend','reversal']){
+   const q=Live.laneScore(scored?.lanes?.[k]);
+   const line=el('div','','split-round-head');line.append(el('b',names[k]),el('small',q.closed?pc(q.rate)+' · '+Live.compactMoney(q.pnl,true)+' · '+q.closed+' closed':'Waiting for results',num(q.pnl)?color(q.pnl):''));
+   other.append(line);
+  }
+  other.append(el('small','All paper research and history remain in their original tabs.','split-foot'));
+  host.append(other);
+ }
+ function splitDashboard(d,now,ok,err){
+  const m=Live.splitResults(d),archive=Live.archivedResults(d,now),live=Live.splitRounds(d,now,err),host=$('splitBoard');
+  const status=Live.resultsStatus(d,now,state.checked,err);
+  document.body.dataset.active=status.label==='Results'?'yes':'no';
+  put('assetName','Favorites');
+  put('feed',status.label);
+  put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
+  const key=JSON.stringify(['split',m,archive,live]);
+  if(state.key===key)return;
+  state.key=key;
+  host.replaceChildren();
+  renderFavoriteGroups(host,d,now,err);
    const history=$('archiveBoard');history.replaceChildren();
   for(const group of archive){
    const section=el('section','','split-group');
@@ -1370,8 +1428,8 @@ if(typeof document!=='undefined') (()=>{
   if(state.split){splitDashboard(d,now,ok,err);return;}
   document.body.dataset.active=ok?'yes':'no';
   document.body.dataset.view=state.activeTab;
-  $('featuredRecent').hidden=state.activeTab!=='trading';
-  $('liveMarket').hidden=state.activeTab!=='trading'||state.asset!=='BTC';
+  $('featuredRecent').hidden=state.activeTab!=='trading'||state.asset==='FAV';
+  $('liveMarket').hidden=state.activeTab!=='trading'||!['BTC','FAV'].includes(state.asset);
   $('strictArchive').hidden=$('notes').hidden=state.activeTab!=='research';
   const t=d?.last_tick,g=d?.guide;
   const secs=ok?Math.ceil(v.left):0;
@@ -1381,14 +1439,16 @@ if(typeof document!=='undefined') (()=>{
   const alt=d?.crypto_breakout?.[state.asset],altOk=!err&&num(alt?.at)&&now-alt.at>=-2&&now-alt.at<=8&&num(alt.end)&&now<alt.end;
   const altSecs=altOk?Math.ceil(alt.end-now):0;
   const selected=state.activeTab==='trading'?state.asset:'BTC';
-  put('assetName',({BTC:'Bitcoin',ETH:'Ethereum',SOL:'Solana'})[selected]);
-  if(selected!=='BTC')put('feed',altOk?'Live · '+Math.max(0,Math.floor(now-alt.at))+'s':err?'Paused':'Checking');
+  put('assetName',({FAV:'Favorites',BTC:'Bitcoin',ETH:'Ethereum',SOL:'Solana'})[selected]);
+  if(['ETH','SOL'].includes(selected))put('feed',altOk?'Live · '+Math.max(0,Math.floor(now-alt.at))+'s':err?'Paused':'Checking');
+  if(selected==='FAV'){const n=Object.values(Live.splitRounds(d,now,err)).filter(r=>r.fresh).length;put('feed',n?n+'/3 feeds':err?'Paused':'Checking');document.body.dataset.active=n?'yes':'no';}
   for(const id of ['altearlyClock','altlateClock'])if($(id))put(id,altOk?pad(Math.floor(altSecs/60))+':'+pad(altSecs%60):'—:—');
   const progress=Live.activeProgress(d,ok);
   put('read',ok?'Paper engine online':'Waiting for data','');
   put('why',progress===null?'Waiting for verified active-study records.':progress+' active-study simulations recorded this window. Older strict trials are separate.');
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
-  const key=[ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,state.asset,alt?.at,altOk,v.reason].join('/');
+  const favoriteKey=state.asset==='FAV'&&state.activeTab==='trading'?JSON.stringify([Live.splitRounds(d,now,err),Live.splitResults(d)]):'';
+  const key=[favoriteKey,ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,state.asset,alt?.at,altOk,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;
   $('quick').hidden=true;

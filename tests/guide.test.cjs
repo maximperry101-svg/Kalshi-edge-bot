@@ -512,16 +512,48 @@ test('compact paper view clears stale, future, cross-market and invalid records 
 test('compact paper card DOM preserves totals, shows distinct paper entries and removes stale conditions',()=>{
  const {d,now}=splitPacket();
  const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
- const code=source.slice(source.indexOf(' function splitDashboard('),source.indexOf(' function toggleSplit('));
- const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]}});
- const boxes={splitBoard:el('div'),archiveBoard:el('div')},state={checked:now,key:''},document={body:{dataset:{}}};
- const {num,pc,color,cash,cents,dir}=Live;
- const render=new Function('Live','el','$','state','document','num','pc','color','cash','cents','dir','put','et',code+';return splitDashboard;')
- (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String);
+ const code=source.slice(source.indexOf(' function favoriteDropdown('),source.indexOf(' function toggleSplit('));
+ const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},addEventListener(){}});
+ const boxes={splitBoard:el('div'),archiveBoard:el('div')},state={checked:now,key:'',favoriteDetails:new Set()},document={body:{dataset:{}}};
+ const {num,pc,color,cash,cents,dir,names}=Live;
+ const render=new Function('Live','el','$','state','document','num','pc','color','cash','cents','dir','put','et','names',code+';return splitDashboard;')
+ (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String,names);
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
  assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
  assert.match(text,/Fill 53¢/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
- assert.equal(boxes.splitBoard.children.length,3);
+ assert.equal(boxes.splitBoard.children.length,4);
+ assert.equal(boxes.splitBoard.children[3].tag,'details');assert.equal(boxes.splitBoard.children[3].open,false);
  render(d,now+10,false,'Offline');text=JSON.stringify(boxes.splitBoard);
  assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
+});
+
+
+test('favorites are exactly BTC early/late, ETH late and SOL early, other lanes remain available',()=>{
+ const {d,now}=splitPacket();
+ const keys=groups=>groups.flatMap(g=>g.lanes.map(l=>g.asset+l.label));
+ assert.deepEqual(keys(Live.favoriteGroups(d,true)),['BTCEarly','BTCLate','ETHLate','SOLEarly']);
+ assert.deepEqual(keys(Live.favoriteGroups(d,false)),['ETHEarly','SOLLate']);
+ assert.deepEqual(Live.favoriteGroups(d,true).map(g=>g.lanes.map(l=>l.index)),[[0,1],[1],[0]]);
+ assert.equal(Live.favoriteGroups(d,true)[0].lanes[0].score.closed,90);
+ const a=d.crypto_breakout.ETH; a.lanes.late.recent=[{asset:'ETH',lane:'late',market:'KXETH15M-PREV',side:'UP',observed:600,closes:900,ask:5000,fill:5100,entry_fee:200,cost:5300,net:.47,outcome:'UP',resolved:906}];
+ assert.deepEqual(Live.favoriteRecent(d,'ETH','Late',now).map(q=>q.pnl),[.47]);
+ assert.deepEqual(Live.favoriteRecent(d,'ETH','Early',now),[]);
+});
+
+
+test('full favorites display four cards, expanded details, and preserves the original chart access',()=>{
+ const {d,now}=splitPacket();
+ const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
+ const code=source.slice(source.indexOf(' function favoriteDropdown('),source.indexOf(' function splitDashboard('));
+ const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},addEventListener(k,fn){this[k]=fn}});
+ const state={favoriteDetails:new Set(['details-BTCEarly'])};
+ const {num,pc,color,cash,cents,dir,names}=Live;
+ const fn=new Function('Live','el','state','num','pc','color','cash','cents','dir','et','names',code+';return renderFavoriteGroups;')
+ (Live,el,state,num,pc,color,cash,cents,dir,String,names);
+ const host=el('div');fn(host,d,now,'',true);
+ assert.equal(host.children.length,4);const favorites=host.children.slice(0,3).flatMap(g=>g.children.at(-1).children);
+ assert.deepEqual(favorites.map(c=>c.children[0].text),['Early Breakout','Late Breakout','Late Breakout','Early Breakout']);
+ assert.equal(favorites[0].children.at(-1).open,true);assert.match(JSON.stringify(favorites[0]),/Full Bitcoin paper history/);
+ assert.equal(host.children[3].open,false);assert.match(JSON.stringify(host.children[3]),/Sweep|Pullback/);
+ assert.match(source,/asset:'FAV'/);assert.match(source,/!\['BTC','FAV'\]\.includes\(state.asset\)/);
 });
