@@ -392,3 +392,11 @@ body.split-view #compactLabel{font-weight:700;font-size:.74rem}
 #archivedStudy{margin-top:8px;padding:8px}
 #archivedStudy summary{font-size:.77rem;font-weight:700}
 #archiveBoard{display:grid;gap:5px}
+
+/* Read-only explanation of the existing strict paper model. */
+.breakout-conditions{border-top:1px solid var(--line,#444);margin-top:11px;padding-top:10px;display:grid;gap:8px}
+.condition-heading{font-size:.95rem;line-height:1.35}
+.condition-price{border:1px solid currentColor;border-radius:10px;padding:9px 10px;overflow-wrap:anywhere;background:rgba(127,127,127,.035)}
+.condition-price b{font-size:.92rem;display:block;font-variant-numeric:tabular-nums}
+.condition-price .sub{color:var(--sub);margin-top:4px}
+.breakout-conditions>.sub{font-size:.76rem;line-height:1.45}

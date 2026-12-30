@@ -55,6 +55,20 @@ class Traders(TestCase):
         self.assertIsNone(t.breakout(points[5:],0,302,100,120)[0])
         self.assertIsNone(t.breakout(points[:5]+points[10:],0,302,100,120)[0])
 
+    def test_preview_is_actual_range_and_strict_target_condition(self):
+        points=[(i,100) for i in range(0,300,3)]+[(303,1000)]
+        bars=dict(cutoff=0,h1=dict(open=110,close=100))
+        for target,spot,up,down,side in [(110,110,110,98,None),(110,111,110,98,"UP"),
+                (95,95,105,95,None),(95,94,105,95,"DOWN"),(100,105,105,98,"UP")]:
+            p=t.breakout_preview(points,0,303,target,spot,bars)
+            self.assertEqual((p['up'],p['down']),(up,down))
+            actual=t.breakout(points,0,303,target,spot,-10)[0]
+            self.assertEqual(actual,side)
+            self.assertEqual((p['up_met'],p['down_met']),(side=='UP',side=='DOWN'))
+        self.assertNotIn('up',t.breakout_preview(points,0,299,100,100,bars))
+        self.assertNotIn('up',t.breakout_preview(points[5:],0,303,100,100,bars))
+        self.assertNotIn('up',t.breakout_preview(points,0,303,100,100,None))
+
     def test_pullback_rejects_uninterrupted_rise_and_wrong_book(self):
         p=[100+i*.75 for i in range(50)]
         self.assertIsNone(t.pullback(p,.02))

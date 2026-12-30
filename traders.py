@@ -23,20 +23,63 @@ def start(db, now):
     return tuple(db.execute("SELECT started,cutoff FROM styles_start WHERE version=1").fetchone())
 
 
+def opening_range(history, opened):
+    points = [(t,p) for t,p,*_ in history if opened <= t < opened+300]
+    if (len(points)<40 or points[0][0]-opened>10 or opened+300-points[-1][0]>10
+            or any(not 0 < b[0]-a[0] <= 10 for a,b in zip(points,points[1:]))):
+        return None
+    prices = [p for _,p in points]
+    return min(prices),max(prices)
+
+
+def breakout_limits(history, opened, hour_move):
+    bounds = opening_range(history, opened)
+    if bounds is None:
+        return None
+    low, high = bounds
+    return high+(5 if hour_move<0 else 2),low-(5 if hour_move>0 else 2)
+
+
+def breakout_preview(history, opened, at, target, spot, bars, scale=1, reference=None):
+    """Read-only opening-range diagnostics, not an entry signal or a fill.
+
+    The scaled clones use the exact same thresholds in their reference units.
+    Do not publish an incomplete opening range or reuse candles from another round.
+    """
+    if at<opened+300:
+        return dict(reason="Building the first 5-minute range")
+    if not bars or bars["cutoff"]!=opened:
+        return dict(reason="Waiting for completed candles")
+    hour=(bars["h1"]["close"]-bars["h1"]["open"])*scale
+    limits=breakout_limits([(t,p*scale) for t,p,*_ in history],opened,hour)
+    if limits is None:
+        return dict(reason="Incomplete opening range")
+    upper,lower=limits
+    scaled_target=target*scale if reference is None else reference
+    scaled_spot=spot*scale
+    up=max(upper,scaled_target)
+    down=min(lower,scaled_target)
+    return dict(spot=spot,target=target,
+                up=up/scale,down=down/scale,
+                up_strict=scaled_target>=upper,down_strict=scaled_target<=lower,
+                up_met=scaled_spot>=upper and scaled_spot>scaled_target,
+                down_met=scaled_spot<=lower and scaled_spot<scaled_target,
+                reason="Opening range and completed hourly candle verified")
+
+
 def breakout(history, opened, at, target, spot, hour_move=0, *, late=False):
     start,end = (600,630) if late else (300,600)
     if at < opened+start:
         return None,"Waiting for five minutes left" if late else "Building the first 5m range"
     if at >= opened+end:
         return None,"Breakout window closed"
-    points = [(t,p) for t,p,*_ in history if opened <= t < opened+300]
-    if (len(points)<40 or points[0][0]-opened>10 or opened+300-points[-1][0]>10
-            or any(not 0 < b[0]-a[0] <= 10 for a,b in zip(points,points[1:]))):
+    limits=breakout_limits(history,opened,hour_move)
+    if limits is None:
         return None,"Incomplete opening range"
-    prices = [p for _,p in points]
-    if spot >= max(prices)+(5 if hour_move<0 else 2) and spot>target:
+    upper,lower=limits
+    if spot >= upper and spot>target:
         return "UP","Above opening high and target"
-    if spot <= min(prices)-(5 if hour_move>0 else 2) and spot<target:
+    if spot <= lower and spot<target:
         return "DOWN","Below opening low and target"
     return None,"Waiting for a break beyond the first 5m range"
 

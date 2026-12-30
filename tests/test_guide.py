@@ -79,6 +79,17 @@ class GuideTests(TestCase):
         with patch.object(guide.legacy,"WATCH_URL",""),patch.object(guide,"PUBLIC",d):
             self.assertEqual(guide.export(False,T+38)["forecast_audit"],observer.snapshot)
 
+    def test_breakout_preview_public_and_stale_guard(self):
+        for i in range(100):
+            self.quote(i*3,49500,book())
+        d=self.quote(300,49501,book())
+        p=d['breakout_preview']
+        self.assertEqual((p['up'],p['down']),(49502,49490))
+        self.assertFalse(p['up_met'])
+        with patch.object(guide.legacy,'WATCH_URL',''),patch.object(guide,'PUBLIC',d):
+            self.assertEqual(guide.export(False,T+300)['breakout_preview'],p)
+            self.assertIsNone(guide.export(False,T+320)['breakout_preview'])
+
     def test_two_real_signals_and_paired_official_hold_comparison(self):
         data = self.ramp(33)
         lane = data["scalps"]["lanes"]["trend"]

@@ -265,12 +265,13 @@ test('late receipt reuses original accounting and settlement format without fabr
 
 test('early and late Breakout use peer cards with identical metrics and round countdown layout',()=>{
  const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
- const code=source.slice(source.indexOf(' function breakoutCard('),source.indexOf(' function featuredDashboard('));
+ const code=source.slice(source.indexOf(' function breakoutConditions('),source.indexOf(' function featuredDashboard('));
  const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},setAttribute(k,v){this[k]=v}});
  const sub=(parent,text)=>parent.append(el('p',text,'sub'));
- const {num,pad,pc,dollars,color}=Live;
- const card=new Function('Live','el','sub','num','pad','pc','dollars','color','et','timestamp','featuredReceipt',code+';return breakoutCard;')
-  (Live,el,sub,num,pad,pc,dollars,color,String,()=>600,()=>el('article','','featured-ticket'));
+ const {num,pad,pc,dollars,color,cash}=Live;
+ const row=(parent,label,value)=>parent.append(el('p',label+' '+value));
+ const card=new Function('Live','el','sub','num','pad','pc','dollars','color','et','timestamp','featuredReceipt','cash','row',code+';return breakoutCard;')
+  (Live,el,sub,num,pad,pc,dollars,color,String,()=>600,()=>el('article','','featured-ticket'),cash,row);
  const host=el('div');
  const base={end:900,current:true,action:'Watching',reason:'Checking setup',records:[],pending:[],empty:'No paper entry recorded this round.'};
  card(host,{...base,title:'Early Breakout',subtitle:'Original',score:{closed:99,wins:74,losses:25,flat:0,pnl:.88},clockId:'featuredClock'});
@@ -280,6 +281,13 @@ test('early and late Breakout use peer cards with identical metrics and round co
  assert.deepEqual(early.children.map(c=>c.className),late.children.map(c=>c.className));
  assert.equal(early.children[0].text,'Early Breakout');
  assert.equal(late.children[0].text,'Late Breakout');
+ const preview={spot:49637,up:49680,down:49550,up_met:false,down_met:false,up_strict:true,down_strict:false};
+ const extra=el('div');
+ card(extra,{...base,title:'Early',preview,score:null,clockId:'early'});
+ assert.match(JSON.stringify(extra),/UP price condition > \$49,680\.00/);
+ assert.match(JSON.stringify(extra),/\$43\.00 away/);
+ card(extra,{...base,title:'Late',preview,current:false,score:null,clockId:'late'});
+ assert.ok(!JSON.stringify(extra.children[1]).includes('49,680'));
  for(const [panel,id] of [[early,'featuredClock'],[late,'lateFeaturedClock']]){
   assert.deepEqual(panel.children[2].children.map(c=>c.children[0].text),['Win rate','Total net','Closed trades']);
   const status=panel.children[4];
