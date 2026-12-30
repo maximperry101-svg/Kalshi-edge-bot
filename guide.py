@@ -207,7 +207,7 @@ class H(BaseHTTPRequestHandler):
             elif path in ("/", "/guide", "/opening") and not legacy.WATCH_URL:
                 body = (HERE / ("opening.html" if path=="/opening" else "guide.html")).read_bytes()
                 content_type="text/html; charset=utf-8"
-            elif path in ("/guide.css","/guide.js"):
+            elif path in ("/guide.css","/guide.js","/paper-alerts-sw.js"):
                 body = (HERE / path[1:]).read_bytes()
                 content_type = "text/css" if path.endswith(".css") else "text/javascript"
                 content_type += "; charset=utf-8"
