@@ -210,6 +210,23 @@ const Live = (() => {
    q.entered>=since&&now-q.entered<=20&&q.entered<=t.at&&
    !seen.has(q.id)&&!!doubleBreakoutPreview(q,t,now,verified))||null;
  }
+ function breakoutAlerts(d,now,verified,since,seen){
+  const t=d?.last_tick;
+  if(!verified||d?.mode!=='paper'||d.fresh!==true||!t?.market?.startsWith('KXBTC15M-')||
+     ![now,since,t.at,t.opened,t.closes].every(num)||now-t.at>8||now<t.at-2||now>=t.closes)return [];
+  const alerts=[],early=paperAlertCandidate(d,now,verified,since,seen);
+  if(early)alerts.push({...early,strategy:'Early'});
+  const lane=d.late_breakout,r=lane?.current,id='late-'+t.market;
+  if(lane?.market===t.market&&r?.market===t.market&&r.closes===t.closes&&
+     r.outcome==null&&r.resolved==null&&!seen.has(id)){
+   const q=lateReceipt(r);
+   if(q&&q.entered>=since&&q.entered<=t.at&&now-q.entered<=20&&
+      q.entered>=t.closes-300&&q.entered<t.closes-270&&
+      q.ask>0&&q.ask<1&&q.price>0&&q.entry_fee>=0&&q.price+q.entry_fee<1)
+    alerts.push({...q,id,strategy:'Late'});
+  }
+  return alerts;
+ }
  function lateReceipt(r){
   if(!r||!['UP','DOWN'].includes(r.side)||![r.observed,r.closes,r.ask,r.fill,r.entry_fee,r.cost].every(num))return null;
   const closed=['UP','DOWN'].includes(r.outcome)&&num(r.resolved)&&num(r.net);
@@ -284,7 +301,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,lateReceipt,splitModel,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,lateReceipt,splitModel,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1305,7 +1322,7 @@ if(typeof document!=='undefined') (()=>{
    const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Not ready')),10000))]);
    await reg.showNotification('Edge · paper alerts enabled',{body:'Test notification. No money or orders involved.',tag:'edge-paper-test'});
    alertRegistration=reg;alertSince=timestamp();alertSeen.clear();
-   alertState('On · original BTC Breakout paper entries only. Keep this tab open; background alerts may be delayed.');
+   alertState('On · BTC Early + Late Breakout paper entries. Keep this tab open; background alerts may be delayed.');
   }catch{
    alertRegistration=null;
    alertState('Could not enable alerts · open Edge directly and try again.');
@@ -1313,15 +1330,15 @@ if(typeof document!=='undefined') (()=>{
  };
  function notifyPaper(d,t){
   if(!canAlert()||!t)return;
-  const q=Live.paperAlertCandidate(d,timestamp(),state.advanced,alertSince,alertSeen);
-  if(!q)return;
+  for(const q of Live.breakoutAlerts(d,timestamp(),state.advanced,alertSince,alertSeen)){
   alertSeen.add(q.id);
   // Keep trade details out of lock-screen previews; notification is observational.
-  alertRegistration.showNotification('Edge · new paper entry',{
-   body:'Original BTC Breakout recorded a simulated entry. Open Edge to view.',
+  alertRegistration.showNotification('Edge · BTC '+q.strategy+' Breakout',{
+   body:'New paper entry. Open Edge to view.',
    tag:'edge-paper-'+q.id
   }).then(()=>alertState('On · last paper alert '+et(q.entered,true)+' ET. Keep this tab open.'))
     .catch(()=>alertState('Notification delivery failed · check Chrome permissions.'));
+  }
  }
 
  function pause(reason){
