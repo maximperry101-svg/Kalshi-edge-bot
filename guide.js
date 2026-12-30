@@ -261,6 +261,18 @@ const Live = (() => {
    exit_price:closed?Number(r.side===r.outcome):null,exit_fee:closed?0:null,
    reason:closed?'Official settlement':r.reason,late:true};
  }
+ // Settled results should not depend on a valid live order book or tick.
+ function validateResultsPacket(d,now){
+  if(d?.mode!=='paper'||!d.build||!num(d.server_time)||Math.abs(d.server_time-now)>8||
+   !num(d.updated)||d.updated<0||d.updated>d.server_time+2)throw Error('Results unavailable · retrying');
+  return true;
+ }
+ function resultsStatus(d,now,checked,err){
+  if(!num(checked)||!d)return {label:'Checking',detail:'Waiting for paper results'};
+  if(err||now-checked>20)return {label:'Cached',detail:'Showing saved results · connection delayed'};
+  if(!num(d.updated)||d.updated<=0||now-d.updated>60)return {label:'Delayed',detail:'Connection available · paper service update delayed'};
+  return {label:'Results',detail:'Results connection checked'};
+ }
  // Compact mode compares closed paper results only, with independent lanes.
  function splitResults(d){
   const paper=d?.mode==='paper'?d:null;
@@ -311,7 +323,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,splitResults,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -322,7 +334,7 @@ if(typeof document!=='undefined') (()=>{
  const short=at=>et(at).replace(/ [AP]M/,'');
  const timestamp=()=>Date.now()/1000;
  const el=(tag,label,cls='')=>{const n=document.createElement(tag);n.textContent=label;n.className=cls;return n};
- const state={split:new URLSearchParams(location.search).get('view')==='split',asset:'BTC',lifetime:false,d:null,previous:null,advanced:false,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'consensus',historyType:'strict',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set()};
+ const state={split:new URLSearchParams(location.search).get('view')==='split',asset:'BTC',lifetime:false,d:null,previous:null,advanced:false,checked:null,err:'',chart:'spot',tab:'tape',activeTab:'trading',activeFilter:'consensus',historyType:'strict',activeLimit:5,key:'',tight:null,lastChart:null,filter:'all',selected:null,market:null,marketDetails:new Set(),studyDetails:new Set()};
  let pointer=[],pinAt=null,dragging=false;
  const press=(id,v)=>$(id).setAttribute('aria-pressed',String(v));
  function fit(){
@@ -1188,9 +1200,12 @@ if(typeof document!=='undefined') (()=>{
  }
  function splitDashboard(d,now,ok,err){
   const m=Live.splitResults(d),archive=Live.archivedResults(d,now),host=$('splitBoard');
-  document.body.dataset.active=d?.mode==='paper'&&!err?'yes':'no';
+  const status=Live.resultsStatus(d,now,state.checked,err);
+  document.body.dataset.active=status.label==='Results'?'yes':'no';
   put('assetName','All markets');
-  put('feed',err?'Cached':d?.mode==='paper'?'Results':'Checking');
+  put('feed',status.label);
+  put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
+
   const key=JSON.stringify(['split',m,archive]);
   if(state.key===key)return;
   state.key=key;
@@ -1238,7 +1253,7 @@ if(typeof document!=='undefined') (()=>{
   if(state.split)url.searchParams.set('view','split');else url.searchParams.delete('view');
   history.replaceState(null,'',url);
   for(const [id,view] of Object.entries(nav))press(id,view===state.activeTab);
-  state.key='';render();window.scrollTo(0,0);
+  pause('Refreshing');poll();window.scrollTo(0,0);
  }
  function render(){
   if(document.hidden)return;
@@ -1421,9 +1436,16 @@ if(typeof document!=='undefined') (()=>{
    if(!res.ok)throw Error('Feed unavailable · retrying');
    const d=await res.json();
    if(c!==request)return;
-   const t=Live.validate(d,state.previous,timestamp()),old=state.previous;
-   state.advanced=!!(t&&old&&t.market===old.market&&t.at-old.at<=8&&(t.at>old.at||state.advanced));
-   state.previous=t;state.d=d;state.err='';notifyPaper(d,t);
+   const now=timestamp();
+   if(state.split){
+    Live.validateResultsPacket(d,now);
+    state.previous=null;state.advanced=false;
+    state.d=d;state.checked=now;state.err='';
+   }else{
+    const t=Live.validate(d,state.previous,now),old=state.previous;
+    state.advanced=!!(t&&old&&t.market===old.market&&t.at-old.at<=8&&(t.at>old.at||state.advanced));
+    state.previous=t;state.d=d;state.checked=now;state.err='';notifyPaper(d,t);
+   }
   }catch(e){
    if(c!==request)return;
    state.err=navigator.onLine?(e.name==='Error'?e.message:'Connection lost · retrying'):'Offline · signals paused';

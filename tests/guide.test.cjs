@@ -442,3 +442,23 @@ test('additional market cards expose only delayed, aggregate historical research
  assert.ok(Live.archivedResults(d,2000).every(a=>a.lanes.every(l=>l.score===null)));
  assert.ok(Live.archivedResults({...d,mode:'live'},100000).every(a=>a.lanes.every(l=>l.score===null)));
 });
+
+test('compact paper scores remain readable despite invalid or absent live quotes',()=>{
+ const d=packet();d.last_tick.yes_bid=.05;
+ assert.throws(()=>Live.validate(d,null,1061));
+ assert.equal(Live.validateResultsPacket(d,1061),true);
+ delete d.last_tick;delete d.guide;
+ assert.equal(Live.validateResultsPacket(d,1061),true);
+ assert.throws(()=>Live.validateResultsPacket({...d,mode:'live'},1061));
+ assert.throws(()=>Live.validateResultsPacket({...d,server_time:1000},1061));
+ assert.throws(()=>Live.validateResultsPacket({...d,updated:2000},1061));
+});
+test('compact results distinguish delayed, cached and current record reads',()=>{
+ const d=packet();
+ assert.equal(Live.resultsStatus(null,1061,null,'').label,'Checking');
+ assert.equal(Live.resultsStatus(d,1061,1061,'').label,'Results');
+ assert.equal(Live.resultsStatus(d,1061,1060,'Offline').label,'Cached');
+ assert.equal(Live.resultsStatus(d,1085,1060,'').label,'Cached');
+ assert.equal(Live.resultsStatus(d,1125,1125,'').label,'Delayed');
+ assert.equal(Live.resultsStatus({...d,updated:0},1061,1061,'').label,'Delayed');
+});
