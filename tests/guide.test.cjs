@@ -337,3 +337,22 @@ test('two-contract comparison doubles only an open original strict paper receipt
  assert.equal(Live.doubleBreakoutPreview(q,{...t,yes_ask:null},1061,true),null);
  assert.equal(q.price,.50);
 });
+test('paper alerts only on new verified open original strict entries',()=>{
+ const d=packet(),t=d.last_tick;
+ d.styles={after_id:10};
+ const q={id:11,lane:'consensus',side:'UP',market:t.market,entered:1059,closes:t.closes,ask:.52,price:.52,entry_fee:.02};
+ d.scalps.featured=[q];
+ const candidate=(now=1061,verified=true,since=1058,seen=new Set())=>Live.paperAlertCandidate(d,now,verified,since,seen);
+ assert.equal(candidate().id,11);
+ assert.equal(candidate(1061,false),null);
+ assert.equal(candidate(1061,true,1060),null);
+ assert.equal(candidate(1061,true,1058,new Set([11])),null);
+ assert.equal(candidate(1080),null);
+ q.exited=1060;q.pnl=.46;assert.equal(candidate(),null);
+ delete q.exited;delete q.pnl;
+ q.id=10;assert.equal(candidate(),null);
+ q.id=11;q.lane='trend';assert.equal(candidate(),null);
+ q.lane='consensus';q.market='KXBTC15M-OLD';assert.equal(candidate(),null);
+ q.market=t.market;d.fresh=false;assert.equal(candidate(),null);
+ d.fresh=true;t.yes_ask=null;assert.equal(candidate(),null);
+});
