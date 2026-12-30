@@ -400,3 +400,15 @@ body.split-view #compactLabel{font-weight:700;font-size:.74rem}
 .condition-price b{font-size:.92rem;display:block;font-variant-numeric:tabular-nums}
 .condition-price .sub{color:var(--sub);margin-top:4px}
 .breakout-conditions>.sub{font-size:.76rem;line-height:1.45}
+
+/* Compact cards: one shared paper-model price explanation per asset. */
+.split-round-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:1px 5px}
+.split-round-head>.split-foot{font-variant-numeric:tabular-nums}
+.split-levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:2px 0 5px}
+.split-levels>.split-foot{grid-column:1/-1}
+.split-level{border:1px solid currentColor;border-radius:6px;padding:4px 5px;min-width:0;font-size:.66rem;line-height:1.22;overflow-wrap:anywhere}
+.split-level b{display:block;font-variant-numeric:tabular-nums}
+.split-decision{border-top:1px solid var(--line);margin-top:5px;padding-top:5px;overflow-wrap:anywhere}
+.split-decision b{display:block;font-size:.71rem;line-height:1.2}
+.split-decision small{margin-top:2px}
+.split-recorded{border:1px solid #52616e;border-radius:5px;padding:4px;background:#172330}
