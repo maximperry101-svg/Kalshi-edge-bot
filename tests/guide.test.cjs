@@ -392,3 +392,47 @@ test('protect details unless opted in and show paper prices and times',()=>{
  assert.match(shown.body,/56¢.*1020.*1500/);
  assert.match(Live.paperMessage({...q,side:'UP'},true,String).title,/OVER/);
 });
+test('restore selected paper alerts silently, honor off and revoked permission',async()=>{
+ const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
+ const block=source.slice(source.indexOf(' const prefKey='),source.indexOf(' function pause(reason)'));
+ const storage=new Map(),sent=[];
+ const localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+ const reg={showNotification:async(title,options)=>sent.push({title,options})};
+ const navigator={serviceWorker:{register:async()=>reg,ready:Promise.resolve(reg)}};
+ const Notification={permission:'default',calls:0,requestPermission:async()=>{
+  Notification.calls++;return Notification.permission='granted';
+ }};
+ let clock=1000;
+ function launch(){
+  const boxes={},listeners={};
+  const $=k=>boxes[k]??={checked:k.startsWith('alertBTC'),defaultChecked:k.startsWith('alertBTC')};
+  const window={Notification,isSecureContext:true,addEventListener:(k,fn)=>listeners[k]=fn};
+  const init=new Function('window','Notification','navigator','localStorage','$','timestamp','Live',
+   "const document={hidden:false},api='',et=String,press=()=>{},put=(k,v)=>$(k).text=v;"+block+
+   ";return {canAlert,notifyPaper}");
+  return {...init(window,Notification,navigator,localStorage,$,()=>clock,Live),$,listeners};
+ }
+ const flush=()=>new Promise(r=>setImmediate(r));
+ let p=launch();
+ assert.equal(Notification.calls,0);
+ p.$('alertSOLLate').checked=true;p.$('alertSOLLate').onchange();
+ p.$('alertBTCEarly').checked=false;p.$('alertBTCEarly').onchange();
+ p.$('alertDetails').checked=true;p.$('alertDetails').onchange();
+ await p.$('paperAlerts').onclick();
+ assert.equal(sent.length,1);assert.equal(sent[0].options.silent,false);
+ clock=1600;p=launch();await flush();
+ assert.equal(p.canAlert(),true);assert.equal(sent.length,1);
+ assert.equal(p.$('alertBTCEarly').checked,false);
+ assert.equal(p.$('alertSOLLate').checked,true);assert.equal(p.$('alertDetails').checked,true);
+ const market='KXSOL15M-TEST',asset='SOL',current={asset,market,lane:'late',side:'UP',
+   observed:1601,closes:1900,ask:5200,fill:5300,cost:5500,entry_fee:200};
+ const d={mode:'paper',crypto_breakout:{SOL:{market,asset,feeds:3,end:1900,at:1603,lanes:{late:{current}}}}};
+ clock=1604;p.notifyPaper(d,null);p.notifyPaper(d,null);await flush();
+ assert.equal(sent.length,2);assert.equal(sent[1].options.silent,false);
+ p=launch();await flush();p.notifyPaper(d,null);assert.equal(sent.length,2);
+ Notification.permission='denied';p=launch();await flush();
+ assert.equal(p.canAlert(),false);assert.equal(Notification.calls,1);
+ Notification.permission='granted';p=launch();await flush();
+ assert.equal(p.canAlert(),true);await p.$('paperAlerts').onclick();
+ p=launch();await flush();assert.equal(p.canAlert(),false);assert.equal(sent.length,2);
+});

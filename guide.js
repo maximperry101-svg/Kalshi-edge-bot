@@ -1321,45 +1321,97 @@ if(typeof document!=='undefined') (()=>{
   if(state.activeTab==='trading'&&state.chart!=='tv')chart(d);
  }
  let request=null,timer;
- let alertRegistration=null,alertSince=Infinity;
- const alertSeen=new Set();
+ const prefKey='edge.paperAlerts.v1',enabledSince={},alertSeen=new Set();
+ const alertKeys=['BTCEarly','BTCLate','SOLEarly','SOLLate','ETHEarly','ETHLate','Details'];
+ let alertRegistration=null,alertSince=Infinity,alertWanted=false,alertEpoch=0,alertSaved=true;
  const canAlert=()=>!!(alertRegistration&&Notification.permission==='granted');
  function alertState(message){
-  press('paperAlerts',canAlert());
-  put('paperAlerts',canAlert()?'Paper alerts on · turn off':'Enable paper alerts');
-  put('paperAlertStatus',message);
+  press('paperAlerts',alertWanted);
+  put('paperAlerts',alertWanted?'Paper alerts on · turn off':'Enable paper alerts');
+  put('paperAlertStatus',message+(alertSaved?'':' · Could not save settings on this device.'));
  }
- $('paperAlerts').onclick=async()=>{
-  if(canAlert()){
-   alertRegistration=null;alertSince=Infinity;
-   alertState('Off · no phone notifications');return;
-  }
-  const button=$('paperAlerts');
+ function saveAlerts(){
+  const choices=Object.fromEntries(alertKeys.map(k=>[k,$('alert'+k).checked]));
+  try{
+   localStorage.setItem(prefKey,JSON.stringify({enabled:alertWanted,choices}));
+   alertSaved=true;
+  }catch{alertSaved=false}
+ }
+ function stopAlerts(message){
+  ++alertEpoch;
+  alertWanted=false;alertRegistration=null;alertSince=Infinity;
+  $('paperAlerts').disabled=false;
+  alertState(message);
+ }
+ async function startAlerts(manual){
+  const epoch=++alertEpoch,button=$('paperAlerts'),since=timestamp();
   if(!window.isSecureContext||api||!('Notification' in window)||!('serviceWorker' in navigator)){
-   alertState('Open Edge directly in Chrome over HTTPS to enable alerts.');return;
+   stopAlerts('Open Edge directly over HTTPS to enable alerts.');return;
   }
   button.disabled=true;
+  let timeout;
   try{
-   if(await Notification.requestPermission()!=='granted'){
-    alertState('Notifications not allowed · check Chrome site settings.');return;
+   const permission=manual&&Notification.permission!=='granted'
+    ?await Notification.requestPermission():Notification.permission;
+   if(epoch!==alertEpoch)return;
+   if(permission!=='granted'){
+    stopAlerts('Off · allow notifications on this device, then enable alerts.');return;
    }
-   await navigator.serviceWorker.register('/paper-alerts-sw.js');
-   const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Not ready')),10000))]);
-   await reg.showNotification('Edge · paper alerts enabled',{body:'Test notification. No money or orders involved.',tag:'edge-paper-test'});
-   alertRegistration=reg;alertSince=timestamp();alertSeen.clear();
-   alertState('On · selected paper entries. Keep this tab open; background alerts may be delayed.');
+   const ready=async()=>{
+    await navigator.serviceWorker.register('/paper-alerts-sw.js');
+    return navigator.serviceWorker.ready;
+   };
+   const reg=await Promise.race([ready(),new Promise((_,reject)=>{
+    timeout=setTimeout(()=>reject(Error('Not ready')),10000);
+   })]);
+   if(epoch!==alertEpoch)return;
+   if(manual)await reg.showNotification('Edge · paper alerts enabled',{
+    body:'Sound test. No orders placed.',tag:'edge-paper-test',silent:false,renotify:true
+   });
+   if(epoch!==alertEpoch)return;
+   alertRegistration=reg;alertSince=since;alertWanted=true;
+   if(manual)saveAlerts();
+   alertState('On · listening for selected bots while Edge is open.');
+   if(document.hidden&&!request)poll();
   }catch{
-   alertRegistration=null;
-   alertState('Could not enable alerts · open Edge directly and try again.');
-  }finally{button.disabled=false}
- };
- const enabledSince={};
- for(const asset of ['BTC','ETH','SOL'])for(const strategy of ['Early','Late']){
-  const key=asset+strategy,box=$('alert'+key);
-  box.onchange=()=>{enabledSince[key]=timestamp()};
+   if(epoch===alertEpoch)stopAlerts('Off · could not connect to notifications. Tap Enable to retry.');
+  }finally{
+   clearTimeout(timeout);
+   if(epoch===alertEpoch)button.disabled=false;
+  }
  }
+ function restoreAlerts(){
+  let prefs;
+  try{prefs=JSON.parse(localStorage.getItem(prefKey)||'null')}catch{alertSaved=false;stopAlerts('Off');return}
+  for(const k of alertKeys){
+   const box=$('alert'+k),value=prefs?.choices?.[k];
+   const checked=typeof value==='boolean'?value:box.defaultChecked;
+   if(checked&&!box.checked)enabledSince[k]=timestamp();
+   box.checked=checked;
+  }
+  if(prefs?.enabled===true){
+   if(!canAlert())return startAlerts(false);
+  }else stopAlerts('Off · no phone notifications');
+ }
+ $('paperAlerts').onclick=()=>{
+  if(!alertWanted)return startAlerts(true);
+  stopAlerts('Off · no phone notifications');saveAlerts();
+  if(!alertSaved)alertState('Off');
+ };
+ for(const k of alertKeys)$('alert'+k).onchange=()=>{
+  enabledSince[k]=timestamp();saveAlerts();
+  if(!alertSaved)alertState(canAlert()?'On':'Off');
+ };
+ window.addEventListener('storage',event=>{
+  if(event.key===prefKey||event.key===null)restoreAlerts();
+ });
+ restoreAlerts();
  function notifyPaper(d,t){
-  if(!canAlert())return;
+  if(!canAlert()){
+   if(alertWanted)stopAlerts('Off · check notification permission on this device.');
+   return;
+  }
+  const epoch=alertEpoch;
   const now=timestamp(),alerts=t?Live.breakoutAlerts(d,now,state.advanced,alertSince,alertSeen):[];
   alerts.push(...Live.extraBreakoutAlerts(d,now,alertSince,alertSeen));
   for(const q of alerts){
@@ -1367,11 +1419,11 @@ if(typeof document!=='undefined') (()=>{
    if(!$('alert'+key).checked||q.entered<(enabledSince[key]||0))continue;
    alertSeen.add(q.id);
    const msg=Live.paperMessage(q,$('alertDetails').checked,et);
-   const options={body:msg.body,tag:'edge-paper-'+q.id,timestamp:q.entered*1000,data:{end:q.closes}};
+   const options={body:msg.body,silent:false,tag:'edge-paper-'+q.id,timestamp:q.entered*1000,data:{end:q.closes}};
    if(Notification.maxActions>0)options.actions=[{action:'markets',title:'Coinbase'}];
    alertRegistration.showNotification(msg.title,options)
-    .then(()=>alertState('On · last paper alert '+et(q.entered,true)+' ET. Keep this tab open.'))
-    .catch(()=>alertState('Notification delivery failed · check Chrome permissions.'));
+    .then(()=>epoch===alertEpoch&&alertState('On · last paper alert '+et(q.entered,true)+' ET. Keep this tab open.'))
+    .catch(()=>epoch===alertEpoch&&alertState('Notification delivery failed · check Chrome permissions.'));
   }
  }
  function pause(reason){
@@ -1441,7 +1493,7 @@ if(typeof document!=='undefined') (()=>{
  document.addEventListener('visibilitychange',()=>{pause('Refreshing');if(!document.hidden||canAlert())poll()});
  window.addEventListener('offline',()=>pause('Offline · signals paused'));
  window.addEventListener('online',()=>{pause('Refreshing');poll()});
- window.addEventListener('pageshow',e=>{if(e.persisted){pause('Refreshing');poll()}});
+ window.addEventListener('pageshow',e=>{if(e.persisted){restoreAlerts();pause('Refreshing');poll()}});
  window.addEventListener('resize',fit);
  if(api&&location.protocol==='https:'){
   $('monitor').href='/monitor.html';$('practice').href='/monitor.html#lab';
