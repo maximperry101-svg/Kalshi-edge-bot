@@ -57,25 +57,6 @@
 </div></nav>
 <main class="shell">
 <noscript>This guide needs JavaScript to read the paper trader.</noscript>
-<section id="paperAlertPanel" class="panel" aria-label="Paper entry notifications" style="padding:10px 12px;margin:8px 0">
- <button class="view-btn" id="installEdge" type="button" hidden style="background:#4be3b3;color:#081814;padding:10px 14px;margin:4px 6px 4px 0;border-radius:9px;font-weight:700">Install Edge Bot</button>
- <p class="sub" id="installHelp" hidden>Open Chrome’s menu and choose Install app or Add to Home screen.</p>
- <button class="view-btn" id="paperAlerts" type="button" aria-pressed="false">Enable paper alerts</button>
- <details style="padding-top:8px"><summary>Choose bots &amp; alert details</summary>
- <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:4px">
- <label style="padding:10px 0"><input id="alertBTCEarly" type="checkbox" autocomplete="off" checked> BTC Early</label>
- <label style="padding:10px 0"><input id="alertBTCLate" type="checkbox" autocomplete="off" checked> BTC Late</label>
- <label style="padding:10px 0"><input id="alertSOLEarly" type="checkbox" autocomplete="off" > SOL Early</label>
- <label style="padding:10px 0"><input id="alertSOLLate" type="checkbox" autocomplete="off" > SOL Late</label>
- <label style="padding:10px 0"><input id="alertETHEarly" type="checkbox" autocomplete="off" > ETH Early</label>
- <label style="padding:10px 0"><input id="alertETHLate" type="checkbox" autocomplete="off" > ETH Late</label>
- </div>
- <label style="display:block;padding:9px 0"><input id="alertDetails" type="checkbox" autocomplete="off"> Show trade details on lock screen</label>
- <p class="sub">Paper fills only. Coinbase prices may differ. Settings are saved on this device. Keep Edge open. Android may delay background alerts.</p>
- <a style="color:inherit" href="https://www.coinbase.com/predictions/crypto/15%20min" target="_blank" rel="noopener noreferrer">Open Coinbase 15-minute markets</a>
- </details>
- <p class="sub" id="paperAlertStatus" role="status">Checking alert settings…</p>
-</section>
 <section id="splitPanel" hidden aria-label="Split-screen paper traders and results">
  <div id="splitBoard"></div>
  <p class="split-note">Paper entries only · price conditions do not guarantee a fill · totals after modeled costs</p>
@@ -85,6 +66,24 @@
   <p class="split-note">Settled archives only · at least 24 hours old · separate from existing records</p>
   <div id="archiveBoard"></div>
  </details>
+</section>
+<section id="paperAlertPanel" class="panel" aria-label="Completed paper results notifications" style="padding:10px 12px;margin:8px 0">
+ <button class="view-btn" id="installEdge" type="button" hidden style="background:#4be3b3;color:#081814;padding:10px 14px;margin:4px 6px 4px 0;border-radius:9px;font-weight:700">Install Edge Bot</button>
+ <p class="sub" id="installHelp" hidden>Open Chrome’s menu and choose Install app or Add to Home screen.</p>
+ <button class="view-btn" id="paperAlerts" type="button" aria-pressed="false">Enable results alerts</button>
+ <details style="padding-top:8px"><summary>Choose bots &amp; alert details</summary>
+ <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:4px">
+ <label style="padding:10px 0"><input id="alertBTCEarly" type="checkbox" autocomplete="off" checked> BTC Early</label>
+ <label style="padding:10px 0"><input id="alertBTCLate" type="checkbox" autocomplete="off" checked> BTC Late</label>
+ <label style="padding:10px 0"><input id="alertSOLEarly" type="checkbox" autocomplete="off" > SOL Early</label>
+ <label style="padding:10px 0"><input id="alertSOLLate" type="checkbox" autocomplete="off" > SOL Late</label>
+ <label style="padding:10px 0"><input id="alertETHEarly" type="checkbox" autocomplete="off" > ETH Early</label>
+ <label style="padding:10px 0"><input id="alertETHLate" type="checkbox" autocomplete="off" > ETH Late</label>
+ </div>
+ <label style="display:block;padding:9px 0"><input id="alertDetails" type="checkbox" autocomplete="off"> Show result totals on lock screen</label>
+ <p class="sub">Completed paper results only, delayed 15 minutes after detection so the round is over. Settings are saved on this device. Keep Edge open. Android may delay background alerts.</p>
+ </details>
+ <p class="sub" id="paperAlertStatus" role="status">Checking alert settings…</p>
 </section>
 <div id="board">
  <section id="activeRounds" class="panel main-view" aria-label="Breakout paper traders and study records"></section>
