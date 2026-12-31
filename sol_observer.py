@@ -40,6 +40,14 @@ class Observer:
                 PRIMARY KEY(market,minute),
                 CHECK((exited IS NULL AND exit_fill IS NULL AND exit_fee IS NULL AND pnl IS NULL) OR
                       (exited>=entered+60 AND exited<=entered+75 AND exit_fill>0 AND exit_fee>=0 AND pnl IS NOT NULL)))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS sol_scalp_adaptive_v1(
+                market TEXT NOT NULL, minute INTEGER NOT NULL, entered REAL NOT NULL,
+                deadline REAL NOT NULL, peak INTEGER, last_at REAL,
+                exited REAL, exit_fill INTEGER, exit_fee INTEGER, pnl INTEGER,
+                PRIMARY KEY(market,minute),
+                CHECK(deadline>=entered+60 AND deadline<=entered+300),
+                CHECK((exited IS NULL AND exit_fill IS NULL AND exit_fee IS NULL AND pnl IS NULL) OR
+                    (exited>=entered+60 AND exited<=deadline AND exit_fill>0 AND exit_fee>=0 AND pnl IS NOT NULL)))""")
 
     def observe(self, window, target, at, feeds, now):
         market, opened, closes = window
@@ -104,6 +112,8 @@ class Observer:
                                    (market,minute,at,side,ask,fill,cost))
             if result.rowcount==1:
                 self.db.execute("INSERT INTO sol_scalp_v1(market,minute,entered) VALUES(?,?,?)",(market,minute,at))
+                self.db.execute("INSERT INTO sol_scalp_adaptive_v1(market,minute,entered,deadline) VALUES(?,?,?,?)",
+                                (market,minute,at,min(at+300,closes-5)))
         return result.rowcount==1
 
     def scalp_step(self, window, target, at, book, book_at, now):
@@ -134,6 +144,45 @@ class Observer:
             exited+=changed.rowcount
         return exited
 
+    def adaptive_step(self, window, target, at, book, book_at, now):
+        """Research-only variable exit arm with a frozen drawdown rule.
+        Observe net resale using only available quotes; no hindsight or missing fills.
+        """
+        market,opened,closes=window
+        if (not isinstance(market,str) or not market.startswith("KXSOL15M-") or
+            not all(finite(v) for v in (opened,closes,target,at,book_at,now)) or
+            closes-opened!=900 or target<=0 or not opened<=at<closes or
+            not 0<=now-at<=3 or not 0<=now-book_at<=4 or not scalps._valid(book)):
+            return 0
+        if min(q[1] for q in book.values())<1 or sum(book[k][0] for k in ("yes","no"))-10000>200:
+            return 0
+        rows=self.db.execute("""SELECT s.minute,p.side,p.fill,p.cost,s.entered,s.deadline,s.peak,s.last_at
+            FROM sol_scalp_adaptive_v1 s JOIN sol_checkpoint_paper_v1 p ON p.market=s.market AND p.minute=s.minute
+            JOIN sol_observed_round_v1 r ON r.market=s.market
+            WHERE s.market=? AND r.opened=? AND r.closes=? AND r.target=? AND r.outcome IS NULL
+              AND s.exited IS NULL AND ?>s.entered AND ?<=s.deadline""",
+            (market,opened,closes,target,at,at)).fetchall()
+        exits=0
+        for minute,side,fill,cost,entered,deadline,old_peak,last in rows:
+            if last is not None and at<=last:
+                continue
+            sale=scalps._sale(dict(side=side,price=fill,entry_fee=cost-fill),book)
+            if sale is None:
+                continue
+            _,exit_fill,exit_fee,pnl=sale
+            peak=max(old_peak,pnl) if old_peak is not None else pnl
+            # Wait at least a minute. Trail a positive observed peak with a
+            # fixed 2-cent retreat, or exit in the final 10s of the hold.
+            finish=at>=entered+60 and ((peak>0 and peak-pnl>=200) or at>=deadline-10)
+            with self.db:
+                if finish:
+                    changed=self.db.execute("""UPDATE sol_scalp_adaptive_v1 SET peak=?,last_at=?,exited=?,exit_fill=?,exit_fee=?,pnl=?
+                        WHERE market=? AND minute=? AND exited IS NULL""",(peak,at,at,exit_fill,exit_fee,pnl,market,minute))
+                    exits+=changed.rowcount
+                else:
+                    self.db.execute("UPDATE sol_scalp_adaptive_v1 SET peak=?,last_at=? WHERE market=? AND minute=? AND exited IS NULL",(peak,at,market,minute))
+        return exits
+
     def progress(self, window, target, at, now):
         """Current-round collection metadata only. No sample prices or forecasts."""
         market, opened, closes=window
@@ -149,9 +198,11 @@ class Observer:
         slots=[p[0] for p in points]
         entries=self.db.execute("SELECT minute,entered FROM sol_checkpoint_paper_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
         scalp=self.db.execute("SELECT minute,entered,exited FROM sol_scalp_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
+        adaptive=self.db.execute("SELECT minute,entered,exited,deadline FROM sol_scalp_adaptive_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
         return dict(market=market,closes=closes,at=at,slots=slots,last_at=points[-1][1] if points else None,
                     virtual_entries=[dict(minute=m,entered=t) for m,t in entries],
-                    scalp_entries=[dict(minute=m,entered=t,exited=x) for m,t,x in scalp])
+                    scalp_entries=[dict(minute=m,entered=t,exited=x) for m,t,x in scalp],
+                    adaptive_entries=[dict(minute=m,entered=t,exited=x,deadline=d) for m,t,x,d in adaptive])
 
     def settle(self, feed, now):
         # One due lookup per cycle at most, with older delayed results rotated.
@@ -235,7 +286,8 @@ class Observer:
         return dict(version=VERSION,settled_rounds=rounds[0],latest_settlement=rounds[1],
                     minutes=minutes,paired=dict(rounds=n,five_matches=five,ten_matches=ten),
                     validation=validation, paper=self.paper_report(cutoff), scalp=self.scalp_report(cutoff),
-                    scalp_history=self.scalp_history(now))
+                    scalp_history=self.scalp_history(now), adaptive=self.adaptive_report(cutoff),
+                    adaptive_history=self.scalp_history(now,adaptive=True))
 
     def paper_report(self, cutoff):
         """Aggregate-only results from the independent ledger, after delay."""
@@ -262,11 +314,24 @@ class Observer:
         out["net"]/=10000
         return out
 
-    def scalp_history(self, now):
+    def adaptive_report(self, cutoff):
+        row=self.db.execute("""SELECT COUNT(*),COUNT(s.exited),COALESCE(SUM(s.pnl>0),0),
+            COALESCE(SUM(s.pnl),0) FROM sol_scalp_adaptive_v1 s JOIN sol_observed_round_v1 r ON r.market=s.market
+            WHERE r.outcome IN ('UP','DOWN') AND r.resolved<=? AND r.closes<=?""",(cutoff,cutoff)).fetchone()
+        paired=self.db.execute("""SELECT COUNT(*),COALESCE(SUM(s.pnl),0),COALESCE(SUM(f.pnl),0)
+            FROM sol_scalp_adaptive_v1 s JOIN sol_scalp_v1 f ON f.market=s.market AND f.minute=s.minute
+            JOIN sol_observed_round_v1 r ON r.market=s.market
+            WHERE s.exited IS NOT NULL AND f.exited IS NOT NULL AND r.outcome IN ('UP','DOWN')
+              AND r.resolved<=? AND r.closes<=?""",(cutoff,cutoff)).fetchone()
+        return dict(eligible=row[0],closed=row[1],wins=row[2],net=row[3]/10000,
+                    paired=paired[0],adaptive_net=paired[1]/10000,fixed_net=paired[2]/10000)
+
+    def scalp_history(self, now, adaptive=False):
         """Recent completed virtual receipts; financial details only after official finalization."""
         result=[]
-        rows=self.db.execute("""SELECT s.minute,s.entered,s.exited,s.exit_fill,s.pnl,p.side,p.fill,p.cost,
-            r.closes,r.resolved,r.outcome FROM sol_scalp_v1 s
+        table="sol_scalp_adaptive_v1" if adaptive else "sol_scalp_v1"
+        rows=self.db.execute(f"""SELECT s.minute,s.entered,s.exited,s.exit_fill,s.pnl,p.side,p.fill,p.cost,
+            r.closes,r.resolved,r.outcome FROM {table} s
             JOIN sol_checkpoint_paper_v1 p ON p.market=s.market AND p.minute=s.minute
             JOIN sol_observed_round_v1 r ON r.market=s.market
             WHERE s.exited IS NOT NULL AND s.exited<=?

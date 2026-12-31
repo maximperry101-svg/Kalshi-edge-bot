@@ -57,3 +57,14 @@ may use a later valid quote within that same fixed ten-second checkpoint.
 It retains the immutable observation and records the actual later quote time,
 never an invented earlier fill. Spread, quantity and freshness checks are
 unchanged; no entry is recorded after the window closes.
+
+The adaptive-exit arm runs in parallel on the exact same new virtual entries
+as the minute-hold control. It observes only valid contemporaneous hypothetical
+resale quotes, tracks the best net observed so far, and after the first minute
+uses a fixed retreat from a positive peak or a capped time window to record a
+paper exit (at most five minutes and before market expiry). If no qualifying
+exit quote is observed, it stays unscored. Matching the same entries allows
+comparisons without assuming the best hindsight exit was achievable. Active
+paper-position metadata for the control and adaptive simulations are distinct;
+full receipts are after official settlement and research comparisons after
+the study delay. No account, order, or alert integration exists.

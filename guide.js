@@ -390,7 +390,11 @@ const Live = (() => {
    entries?.some(x=>x.minute===e.minute&&x.entered===e.entered)
    &&(e.exited===null||(num(e.exited)&&e.exited>=e.entered+60&&e.exited<=e.entered+75&&e.exited<=a.at))
    &&(i===0||e.minute>c.scalp_entries[i-1].minute))?c.scalp_entries.map(e=>({minute:e.minute,entered:e.entered,exited:e.exited,missing:e.exited===null&&a.at>e.entered+75})):null;
-  market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at,entries,scalp};
+  const adaptive=Array.isArray(c.adaptive_entries)&&c.adaptive_entries.length<=2&&c.adaptive_entries.every((e,i)=>
+   entries?.some(x=>x.minute===e.minute&&x.entered===e.entered)&&num(e.deadline)&&e.deadline===Math.min(e.entered+300,a.end-5)
+   &&(e.exited===null||(num(e.exited)&&e.exited>=e.entered+60&&e.exited<=e.deadline&&e.exited<=a.at))
+   &&(i===0||e.minute>c.adaptive_entries[i-1].minute))?c.adaptive_entries.map(e=>({minute:e.minute,entered:e.entered,exited:e.exited,missing:e.exited===null&&a.at>e.deadline})):null;
+  market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at,entries,scalp,adaptive};
   return market;
  }
  // Merge a just-closed current paper record with the persistent recent history.
@@ -398,19 +402,22 @@ const Live = (() => {
  function scalpHistory(d,now,feed){
   if(d?.mode!=='paper'||!num(now))return [];
   const seen=new Map();
-  const rows=d?.mode==='paper'&&Array.isArray(d.sol_research?.scalp_history)?d.sol_research.scalp_history:[];
-  for(const r of rows.slice(0,10)){
-   if(![5,10].includes(r?.minute)||!num(r.entered)||!num(r.exited)||r.exited>now||r.exited<r.entered+60||r.exited>r.entered+75)continue;
-   const e=r.evaluated;
-   const evaluated=e&&['UP','DOWN'].includes(e.side)&&[e.fill,e.exit_fill,e.net,e.cost,e.resolved,e.closes].every(num)
-    &&e.closes>=r.exited&&e.resolved>=e.closes&&e.resolved<=now&&e.fill>0&&e.fill<1&&e.exit_fill>0&&e.exit_fill<1
-    &&e.cost>=e.fill&&e.cost<1&&e.net>=-1&&e.net<=1?{side:e.side,fill:e.fill,exitFill:e.exit_fill,net:e.net,cost:e.cost}:null;
-   seen.set(r.entered+':'+r.minute,{minute:r.minute,entered:r.entered,exited:r.exited,evaluated});
-  }
-  for(const r of feed?.coverage?.scalp||[]){
-   if(!num(r.exited))continue;
-   const k=r.entered+':'+r.minute;
-   if(!seen.has(k))seen.set(k,{minute:r.minute,entered:r.entered,exited:r.exited,evaluated:null});
+  for(const [variant,history,liveRows,maxHold] of [
+   ['Fixed',d.sol_research?.scalp_history,feed?.coverage?.scalp,75],
+   ['Adaptive',d.sol_research?.adaptive_history,feed?.coverage?.adaptive,300]]){
+   for(const r of (Array.isArray(history)?history:[]).slice(0,10)){
+    if(![5,10].includes(r?.minute)||!num(r.entered)||!num(r.exited)||r.exited>now||r.exited<r.entered+60||r.exited>r.entered+maxHold)continue;
+    const e=r.evaluated;
+    const evaluated=e&&['UP','DOWN'].includes(e.side)&&[e.fill,e.exit_fill,e.net,e.cost,e.resolved,e.closes].every(num)
+     &&e.closes>=r.exited&&e.resolved>=e.closes&&e.resolved<=now&&e.fill>0&&e.fill<1&&e.exit_fill>0&&e.exit_fill<1
+     &&e.cost>=e.fill&&e.cost<1&&e.net>=-1&&e.net<=1?{side:e.side,fill:e.fill,exitFill:e.exit_fill,net:e.net,cost:e.cost}:null;
+    seen.set(variant+':'+r.entered+':'+r.minute,{variant,minute:r.minute,entered:r.entered,exited:r.exited,evaluated});
+   }
+   for(const r of liveRows||[]){
+    if(!num(r.exited))continue;
+    const k=variant+':'+r.entered+':'+r.minute;
+    if(!seen.has(k))seen.set(k,{variant,minute:r.minute,entered:r.entered,exited:r.exited,evaluated:null});
+   }
   }
   return [...seen.values()].sort((a,b)=>b.exited-a.exited).slice(0,10);
  }
@@ -456,7 +463,14 @@ const Live = (() => {
    &&num(z.net)&&z.net>=-z.losses&&z.net<=z.wins&&(z.closed||z.net===0)){
     scalp={entries:r.scalp_entries_recorded,exits:r.scalp_exits_recorded,closed:z.closed,wins:z.wins,losses:z.losses,flat:z.flat,missing:z.missing,net:z.net};
   }
-  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,validation,paper,scalp,
+  let adaptive=null;const ad=r.adaptive;
+  if(ad&&['eligible','closed','wins','paired'].every(k=>count(ad[k]))&&count(r.adaptive_entries_recorded)&&count(r.adaptive_exits_recorded)
+    &&r.adaptive_exits_recorded<=r.adaptive_entries_recorded&&ad.eligible<=r.adaptive_entries_recorded&&ad.closed<=r.adaptive_exits_recorded
+    &&ad.closed<=ad.eligible&&ad.wins<=ad.closed&&ad.paired<=ad.closed&&num(ad.net)&&Math.abs(ad.net)<=ad.closed
+    &&num(ad.fixed_net)&&num(ad.adaptive_net)&&Math.abs(ad.fixed_net)<=ad.paired&&Math.abs(ad.adaptive_net)<=ad.paired){
+    adaptive={entries:r.adaptive_entries_recorded,exits:r.adaptive_exits_recorded,closed:ad.closed,wins:ad.wins,net:ad.net,paired:ad.paired,fixedNet:ad.fixed_net,adaptiveNet:ad.adaptive_net};
+  }
+  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,validation,paper,scalp,adaptive,
    samples:count(r.samples_recorded)?r.samples_recorded:null,online:num(r.checked_at)&&now-r.checked_at>=-2&&now-r.checked_at<=150};
  }
  function archivedResults(d,now){
@@ -1571,21 +1585,26 @@ if(typeof document!=='undefined') (()=>{
   const scalper=el('article','','split-card sol-receipts-card');
   const scalpHead=el('div','','split-round-head');
   scalpHead.append(el('strong','SOL Scalper · paper experiment','split-card-title'),roundClock('SOL',live?.SOL,now));scalper.append(scalpHead,cardSpot('SOL',live?.SOL));
-  scalper.append(el('small','Fixed short-hold simulations · no real orders or signals','split-foot'));
+  scalper.append(el('small','Paper simulations · 1-minute control and variable exit test','split-foot'));
   const sc=s?.scalp;
   const totals=el('div','','split-stats');
-  totals.append(el('b',sc?sc.entries+' virtual entries':'— entries'),el('b',sc?sc.exits+' virtual exits':'— exits'));
+  totals.append(el('b',sc?sc.entries+' control entries':'— control entries'),el('b',sc?sc.exits+' control exits':'— control exits'));
+  const ad=s?.adaptive;
+  if(ad)totals.append(el('small',ad.entries+' adaptive entries · '+ad.exits+' adaptive exits','split-foot'));
   scalper.append(totals);
   const progressScalp=el('div','','split-decision');
-  progressScalp.append(el('b','Active paper trades'));
+  const current=[...(coverage?.scalp||[]).map(x=>({...x,label:'1-minute control'})),...(coverage?.adaptive||[]).map(x=>({...x,label:'Adaptive exit'}))];
+  const open=current.filter(x=>x.exited===null&&!x.missing);
+  progressScalp.append(el('b','Active paper trades'+(coverage?.scalp?' · '+open.length:'')));
   if(!coverage?.scalp)progressScalp.append(el('small','Waiting for fresh scalper status','split-foot'));
   else{
-   const open=coverage.scalp.filter(x=>x.exited===null&&!x.missing);
    if(!open.length)progressScalp.append(el('small','No active paper position','split-foot'));
-   for(const x of open)progressScalp.append(el('b','PAPER OPEN · 1 virtual contract'),el('small','Recorded '+et(x.entered,true)+' ET · waiting for modeled exit','split-foot'));
-   for(const x of coverage.scalp.filter(x=>x.missing))progressScalp.append(el('small','Minute '+x.minute+' · missed exit quote, unscored','split-foot'));
+   for(const x of open)progressScalp.append(el('b','PAPER OPEN · '+x.label),el('small','1 virtual contract · recorded '+et(x.entered,true)+' ET','split-foot'));
+   for(const x of current.filter(x=>x.missing))progressScalp.append(el('small',x.label+' · missed exit quote, unscored','split-foot'));
   }
-  scalper.append(progressScalp,el('small',sc?.closed?sc.closed+' evaluated · '+pc(sc.wins/sc.closed)+' wins · '+Live.paperDollars(sc.net,true)+' net · '+sc.missing+' unscored':'24-hour aggregate research totals pending','split-foot'));
+  scalper.append(progressScalp,el('small',sc?.closed?sc.closed+' control evaluated · '+pc(sc.wins/sc.closed)+' wins · '+Live.paperDollars(sc.net,true)+' net':'24-hour aggregate research totals pending','split-foot'));
+  if(ad)scalper.append(el('small',ad.paired?'Matched '+ad.paired+' trades · fixed '+Live.paperDollars(ad.fixedNet,true)+' / adaptive '+Live.paperDollars(ad.adaptiveNet,true)+' net':'Variable exit comparison collecting paired results','split-foot'));
+  scalper.append(el('small','Both arms simulate the same entry; these are separate tests, not two independent bets.','split-foot'));
   section.append(scalper);
   const scalpReceipts=el('article','','split-card sol-receipts-card');
   scalpReceipts.append(el('strong','SOL Scalper · trade history','split-card-title'));
@@ -1596,7 +1615,7 @@ if(typeof document!=='undefined') (()=>{
    const title=el('div','','split-round-head');
    title.append(el('b',q.evaluated?'PAPER '+Live.paperOutcome(q.evaluated.net)+' · '+q.evaluated.side:'PAPER CLOSED'),el('b',q.evaluated?Live.paperDollars(q.evaluated.net,true):'Result pending',q.evaluated?color(q.evaluated.net):'split-foot'));
    const day=new Date(q.exited*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'});
-   line.append(title,el('small',day+' · Entry '+et(q.entered,true)+' → Exit '+et(q.exited,true)+' ET','split-foot'));
+   line.append(title,el('small',q.variant+' · '+day+' · Entry '+et(q.entered,true)+' → Exit '+et(q.exited,true)+' ET','split-foot'));
    if(q.evaluated)line.append(el('small','Fill '+cents(q.evaluated.fill)+' · Exit '+cents(q.evaluated.exitFill)+' · Cost '+Live.paperDollars(q.evaluated.cost),'split-foot'));
    else line.append(el('small','Recorded exit; full result available after this market officially settles.','split-foot'));
    scalpReceipts.append(line);

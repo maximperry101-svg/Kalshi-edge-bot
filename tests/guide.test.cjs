@@ -673,3 +673,16 @@ test('SOL scalp history deduplicates real closed metadata, reveals only official
  const historical=Live.scalpHistory(d,1901,null);assert.equal(historical[0].evaluated.side,'UP');
  assert.equal(Live.scalpHistory({...d,mode:'live'},now,null).length,0);
 });
+
+test('adaptive SOL paper position status stays separate and history does not duplicate the control',()=>{
+ const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
+ a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601,
+  virtual_entries:[{minute:5,entered:1301},{minute:10,entered:1601}],
+  scalp_entries:[{minute:5,entered:1301,exited:1361},{minute:10,entered:1601,exited:null}],
+  adaptive_entries:[{minute:5,entered:1301,exited:1410,deadline:1601,side:'UP'},{minute:10,entered:1601,exited:null,deadline:1895,side:'DOWN'}]};
+ const read=()=>Live.solLive(d,now,Live.splitRounds(d,now,'').SOL);
+ const x=read();assert.equal(x.coverage.adaptive.filter(r=>r.exited===null).length,1);
+ assert.doesNotMatch(JSON.stringify(x.coverage.adaptive),/side/);
+ assert.deepEqual(Live.scalpHistory(d,now,x).map(q=>q.variant),['Adaptive','Fixed']);
+ a.research_coverage.adaptive_entries[1].deadline=2000;assert.equal(read().coverage.adaptive,null);
+});
