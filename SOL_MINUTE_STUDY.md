@@ -50,3 +50,9 @@ persistent history of actually recorded virtual exits. Entry/exit timestamps
 appear as soon as recorded; receipt direction, modeled prices and net P&L
 are only released after official settlement plus the 24-hour study delay.
 Observer metrics and the original breakout history remain expandable.
+
+When the first checkpoint observation has no valid book, the virtual entry
+may use a later valid quote within that same fixed ten-second checkpoint.
+It retains the immutable observation and records the actual later quote time,
+never an invented earlier fill. Spread, quantity and freshness checks are
+unchanged; no entry is recorded after the window closes.

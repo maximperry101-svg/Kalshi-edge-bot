@@ -64,30 +64,41 @@ class Observer:
 
     def paper_checkpoint(self, window, target, at, book, book_at, now):
         """Record a one-contract hypothetical fill at either pre-fixed checkpoint.
-        Same verified immutable observation, fresh displayed quote, no reconstruction.
+        Same immutable checkpoint observation; retry only contemporaneous valid quotes
+        in its original ten-second window. No historical reconstruction.
         """
         market,opened,closes=window
         if (not isinstance(market,str) or not market.startswith("KXSOL15M-") or
-            not all(finite(v) for v in (opened,closes,target,at,book_at,now)) or
+            not all(finite(v) for v in (opened,closes,target,at,now)) or
             closes-opened!=900 or target<=0 or not opened<=at<closes or
-            not 0<=now-at<=3 or not 0<=now-book_at<=4 or not scalps._valid(book)):
+            not 0<=now-at<=3):
             return False
         minute=int((at-opened)//60)
         if minute not in (5,10) or at-opened-minute*60>10:
             return False
+        if self.db.execute("SELECT 1 FROM sol_checkpoint_paper_v1 WHERE market=? AND minute=?",(market,minute)).fetchone():
+            return False
+        def reject(reason):
+            print("SOL paper checkpoint withheld:",reason,flush=True)
+            return False
+        if not finite(book_at) or not 0<=now-book_at<=4 or not scalps._valid(book):
+            return reject("fresh two-sided quote unavailable")
         row=self.db.execute("""SELECT p.at,p.spot,r.opened,r.closes,r.target,r.outcome
             FROM sol_minute_v1 p JOIN sol_observed_round_v1 r ON r.market=p.market
             WHERE p.market=? AND p.minute=?""",(market,minute)).fetchone()
-        if not row or row[0]!=at or tuple(row[2:5])!=(opened,closes,target) or row[5] is not None or row[1]==target:
-            return False
+        if (not row or not opened+minute*60<=row[0]<=at or at-row[0]>10 or
+            tuple(row[2:5])!=(opened,closes,target) or row[5] is not None):
+            return reject("no verified checkpoint observation")
+        if row[1]==target:
+            return reject("equal to round line; no qualifying observation")
         if min(q[1] for q in book.values())<1 or sum(book[k][0] for k in ("yes","no"))-10000>200:
-            return False
+            return reject("quote spread or depth failed quality checks")
         side="UP" if row[1]>target else "DOWN"
         ask=book["yes" if side=="UP" else "no"][0]
         fill=ask+scalps.SLIP
         cost=fill+opening.fee(fill) if fill<10000 else 10000
         if cost>=10000:
-            return False
+            return reject("invalid modeled cost")
         with self.db:
             result=self.db.execute("INSERT OR IGNORE INTO sol_checkpoint_paper_v1 VALUES(?,?,?,?,?,?,?)",
                                    (market,minute,at,side,ask,fill,cost))
