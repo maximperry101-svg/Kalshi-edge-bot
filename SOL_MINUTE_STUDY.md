@@ -35,3 +35,12 @@ have a valid modeled net cost after fee/slippage. Current-round status exposes
 only whether/when a virtual record was written. The simulation is not a
 recommendation, and statistics are delayed 24 hours after official settlement.
 The unchanged observer and existing strict SOL paper traders remain separate.
+
+SOL Scalper is a separate paired paper experiment using the same new
+virtual checkpoint entry, followed by a fixed 60-second hold. An exit can
+only be recorded at a fresh executable sampled quote in the next 15 seconds;
+if none appears, the result remains unscored, not a made-up exit or a zero
+loss. Both entry and exit fees/slippage are included. No old checkpoints are
+backfilled. Current-round status is metadata (recorded entry/exit times),
+and aggregate net results are released only after official settlement plus
+the research delay. This is not a proven scalping rule.

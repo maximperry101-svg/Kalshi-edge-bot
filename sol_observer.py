@@ -34,6 +34,12 @@ class Observer:
                 entered REAL NOT NULL, side TEXT NOT NULL CHECK(side IN ('UP','DOWN')),
                 ask INTEGER NOT NULL, fill INTEGER NOT NULL, cost INTEGER NOT NULL,
                 PRIMARY KEY(market,minute), CHECK(ask>0 AND fill>ask AND cost>=fill AND cost<10000))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS sol_scalp_v1(
+                market TEXT NOT NULL, minute INTEGER NOT NULL CHECK(minute IN (5,10)),
+                entered REAL NOT NULL, exited REAL, exit_fill INTEGER, exit_fee INTEGER, pnl INTEGER,
+                PRIMARY KEY(market,minute),
+                CHECK((exited IS NULL AND exit_fill IS NULL AND exit_fee IS NULL AND pnl IS NULL) OR
+                      (exited>=entered+60 AND exited<=entered+75 AND exit_fill>0 AND exit_fee>=0 AND pnl IS NOT NULL)))""")
 
     def observe(self, window, target, at, feeds, now):
         market, opened, closes = window
@@ -85,7 +91,37 @@ class Observer:
         with self.db:
             result=self.db.execute("INSERT OR IGNORE INTO sol_checkpoint_paper_v1 VALUES(?,?,?,?,?,?,?)",
                                    (market,minute,at,side,ask,fill,cost))
+            if result.rowcount==1:
+                self.db.execute("INSERT INTO sol_scalp_v1(market,minute,entered) VALUES(?,?,?)",(market,minute,at))
         return result.rowcount==1
+
+    def scalp_step(self, window, target, at, book, book_at, now):
+        """Fixed 60-second virtual hold; never reconstruct a missing exit quote."""
+        market,opened,closes=window
+        if (not isinstance(market,str) or not market.startswith("KXSOL15M-") or
+            not all(finite(v) for v in (opened,closes,target,at,book_at,now)) or
+            closes-opened!=900 or target<=0 or not opened<=at<closes or
+            not 0<=now-at<=3 or not 0<=now-book_at<=4 or not scalps._valid(book)):
+            return 0
+        if min(q[1] for q in book.values())<1 or sum(book[k][0] for k in ("yes","no"))-10000>200:
+            return 0
+        rows=self.db.execute("""SELECT s.minute,p.side,p.fill,p.cost FROM sol_scalp_v1 s
+            JOIN sol_checkpoint_paper_v1 p ON p.market=s.market AND p.minute=s.minute
+            JOIN sol_observed_round_v1 r ON r.market=s.market
+            WHERE s.market=? AND r.opened=? AND r.closes=? AND r.target=? AND r.outcome IS NULL
+              AND s.exited IS NULL AND ? BETWEEN s.entered+60 AND s.entered+75""",
+            (market,opened,closes,target,at)).fetchall()
+        exited=0
+        for minute,side,fill,cost in rows:
+            sale=scalps._sale(dict(side=side,price=fill,entry_fee=cost-fill),book)
+            if sale is None:
+                continue
+            _,exit_fill,exit_fee,pnl=sale
+            with self.db:
+                changed=self.db.execute("""UPDATE sol_scalp_v1 SET exited=?,exit_fill=?,exit_fee=?,pnl=?
+                    WHERE market=? AND minute=? AND exited IS NULL""",(at,exit_fill,exit_fee,pnl,market,minute))
+            exited+=changed.rowcount
+        return exited
 
     def progress(self, window, target, at, now):
         """Current-round collection metadata only. No sample prices or forecasts."""
@@ -101,8 +137,10 @@ class Observer:
             WHERE market=? AND at<=? ORDER BY minute""",(market,at)).fetchall()
         slots=[p[0] for p in points]
         entries=self.db.execute("SELECT minute,entered FROM sol_checkpoint_paper_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
+        scalp=self.db.execute("SELECT minute,entered,exited FROM sol_scalp_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
         return dict(market=market,closes=closes,at=at,slots=slots,last_at=points[-1][1] if points else None,
-                    virtual_entries=[dict(minute=m,entered=t) for m,t in entries])
+                    virtual_entries=[dict(minute=m,entered=t) for m,t in entries],
+                    scalp_entries=[dict(minute=m,entered=t,exited=x) for m,t,x in scalp])
 
     def settle(self, feed, now):
         # One due lookup per cycle at most, with older delayed results rotated.
@@ -185,7 +223,7 @@ class Observer:
                         movement_five=movement_five,movement_ten=movement_ten,days=days)
         return dict(version=VERSION,settled_rounds=rounds[0],latest_settlement=rounds[1],
                     minutes=minutes,paired=dict(rounds=n,five_matches=five,ten_matches=ten),
-                    validation=validation, paper=self.paper_report(cutoff))
+                    validation=validation, paper=self.paper_report(cutoff), scalp=self.scalp_report(cutoff))
 
     def paper_report(self, cutoff):
         """Aggregate-only results from the independent ledger, after delay."""
@@ -198,3 +236,16 @@ class Observer:
         for minute,n,w,net in rows:
             stats[str(minute)]=dict(closed=n,wins=w,net=net/10000)
         return stats
+
+    def scalp_report(self, cutoff):
+        """Only completed historical aggregates; missing exits are not zero P&L."""
+        out=dict(eligible=0,closed=0,wins=0,losses=0,flat=0,missing=0,net=0)
+        row=self.db.execute("""SELECT COUNT(*),COUNT(s.exited),
+            COALESCE(SUM(s.pnl>0),0),COALESCE(SUM(s.pnl<0),0),
+            COALESCE(SUM(s.pnl=0),0),COALESCE(SUM(s.pnl),0)
+            FROM sol_scalp_v1 s JOIN sol_observed_round_v1 r ON r.market=s.market
+            WHERE r.outcome IN ('UP','DOWN') AND r.resolved<=? AND r.closes<=?""",(cutoff,cutoff)).fetchone()
+        out.update(zip(("eligible","closed","wins","losses","flat","net"),row))
+        out["missing"]=out["eligible"]-out["closed"]
+        out["net"]/=10000
+        return out

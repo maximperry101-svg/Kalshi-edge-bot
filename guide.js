@@ -386,7 +386,11 @@ const Live = (() => {
    [5,10].includes(e?.minute)&&c.slots.includes(e.minute)&&num(e.entered)&&e.entered<=a.at
    &&e.entered>=a.end-900+e.minute*60&&e.entered<=a.end-900+e.minute*60+10
    &&(i===0||e.minute>c.virtual_entries[i-1].minute))?c.virtual_entries.map(e=>({minute:e.minute,entered:e.entered})):null;
-  market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at,entries};
+  const scalp=Array.isArray(c.scalp_entries)&&c.scalp_entries.length<=2&&c.scalp_entries.every((e,i)=>
+   entries?.some(x=>x.minute===e.minute&&x.entered===e.entered)
+   &&(e.exited===null||(num(e.exited)&&e.exited>=e.entered+60&&e.exited<=e.entered+75&&e.exited<=a.at))
+   &&(i===0||e.minute>c.scalp_entries[i-1].minute))?c.scalp_entries.map(e=>({minute:e.minute,entered:e.entered,exited:e.exited,missing:e.exited===null&&a.at>e.entered+75})):null;
+  market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at,entries,scalp};
   return market;
  }
  function solStudy(d,now){
@@ -423,7 +427,15 @@ const Live = (() => {
   })&&r.paper[5].closed+r.paper[10].closed<=r.virtual_entries_recorded){
    paper={entries:r.virtual_entries_recorded,results:[5,10].map(k=>({minute:k,closed:r.paper[k].closed,wins:r.paper[k].wins,net:r.paper[k].net}))};
   }
-  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,validation,paper,
+  let scalp=null;const z=r.scalp;
+  if(z&&['eligible','closed','wins','losses','flat','missing'].every(k=>count(z[k]))
+   &&count(r.scalp_entries_recorded)&&count(r.scalp_exits_recorded)&&r.scalp_exits_recorded<=r.scalp_entries_recorded
+   &&z.eligible<=r.scalp_entries_recorded&&z.closed<=r.scalp_exits_recorded
+   &&z.closed===z.wins+z.losses+z.flat&&z.eligible===z.closed+z.missing
+   &&num(z.net)&&z.net>=-z.losses&&z.net<=z.wins&&(z.closed||z.net===0)){
+    scalp={entries:r.scalp_entries_recorded,exits:r.scalp_exits_recorded,closed:z.closed,wins:z.wins,losses:z.losses,flat:z.flat,missing:z.missing,net:z.net};
+  }
+  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,validation,paper,scalp,
    samples:count(r.samples_recorded)?r.samples_recorded:null,online:num(r.checked_at)&&now-r.checked_at>=-2&&now-r.checked_at<=150};
  }
  function archivedResults(d,now){
@@ -1531,6 +1543,25 @@ if(typeof document!=='undefined') (()=>{
    note('Counts in parentheses are actual observations. Missing/flat samples excluded from corresponding comparisons. Repeated minutes in the same round are not independent; accuracy alone does not establish profitability.');
   }
   card.append(panel);section.append(card);
+  const scalper=el('article','','split-card sol-receipts-card');
+  const scalpHead=el('div','','split-round-head');
+  scalpHead.append(el('strong','SOL Scalper · paper experiment','split-card-title'),roundClock('SOL',live?.SOL,now));scalper.append(scalpHead);
+  scalper.append(el('small','Fixed short-hold simulations · no real orders or signals','split-foot'));
+  const sc=s?.scalp;
+  const totals=el('div','','split-stats');
+  totals.append(el('b',sc?sc.entries+' virtual entries':'— entries'),el('b',sc?sc.exits+' virtual exits':'— exits'));
+  scalper.append(totals);
+  const progressScalp=el('div','','split-decision');
+  if(coverage?.scalp){
+   for(const m of [5,10]){
+    const x=coverage.scalp.find(e=>e.minute===m);
+    const label=x?(num(x.exited)?'PAPER EXIT RECORDED · '+et(x.exited,true)+' ET':x.missing?'Exit quote missing · unscored':'PAPER OPEN · '+et(x.entered,true)+' ET'):'No virtual entry recorded';
+    progressScalp.append(el('small','Minute '+m+' · '+label,'split-foot'));
+   }
+  }else progressScalp.append(el('small','Waiting for fresh scalper status','split-foot'));
+  scalper.append(progressScalp,el('small',sc?.closed?sc.closed+' evaluated · '+pc(sc.wins/sc.closed)+' wins · '+Live.paperDollars(sc.net,true)+' net · '+sc.missing+' unscored':'No evaluated wins or losses yet','split-foot'));
+  scalper.append(el('small','Modeled fees and slippage on both sides; missing exits are unscored. Results delayed after official settlement.','split-foot'));
+  section.append(scalper);
   const receipts=el('article','','split-card sol-receipts-card');
   receipts.append(el('strong','Recent SOL paper trades','split-card-title'),
    el('small','Closed entries from Early and Late Breakout, not the minute observer.','split-foot'));
