@@ -356,6 +356,22 @@ const Live = (() => {
    ['UP','DOWN'].includes(q.side)&&num(q.price)&&q.price>0&&q.price<1&&closedPaper(q)&&q.exited<=now)
    .sort((a,b)=>b.exited-a.exited).slice(0,3).map(q=>({side:q.side,price:q.price,entered:q.entered,exited:q.exited,pnl:q.pnl}));
  }
+ function solStudy(d,now){
+  const r=d?.mode==='paper'?d.sol_research:null;
+  const count=v=>Number.isSafeInteger(v)&&v>=0;
+  if(r?.version!=='sol-minute-observer-v1'||!count(r.settled_rounds)||!num(now)
+   ||(r.settled_rounds>0&&(!num(r.latest_settlement)||r.latest_settlement>now-86400)))return null;
+  const p=r.paired;
+  if(!p||![p.rounds,p.five_matches,p.ten_matches].every(count)||p.rounds>r.settled_rounds||p.five_matches>p.rounds||p.ten_matches>p.rounds)return null;
+  const minutes=[];
+  for(let m=1;m<=14;m++){
+   const x=r.minutes?.[m],keys=['observed','above','below','equal','line_matches','moved','movement_matches','flat'];
+   if(!x||!keys.every(k=>count(x[k]))||x.observed>r.settled_rounds||x.above+x.below+x.equal!==x.observed
+      ||x.line_matches>x.above+x.below||x.moved+x.flat>x.observed||x.movement_matches>x.moved)return null;
+   minutes.push({minute:m,observed:x.observed,lineN:x.above+x.below,lineMatches:x.line_matches,moved:x.moved,movementMatches:x.movement_matches});
+  }
+  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes};
+ }
  function archivedResults(d,now){
   const a=d?.mode==='paper'?d.historical_breakout:null;
   const valid=a?.version==='historical-breakout-v1'&&num(now)&&num(a.latest_settlement)&&a.latest_settlement>0&&a.latest_settlement<=now-86400;
@@ -394,7 +410,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,favoriteGroups,favoriteRecent,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,favoriteGroups,favoriteRecent,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1361,6 +1377,28 @@ if(typeof document!=='undefined') (()=>{
    section.append(pair);host.append(section);
   }
  }
+ function renderSolStudy(host,d,now,full){
+  const panel=favoriteDropdown(full?'sol-study-full':'sol-study-split','Solana minute study · research only');
+  const s=Live.solStudy(d,now);
+  const note=text=>panel.append(el('small',text,'split-foot'));
+  const stat=(label,value)=>{const line=el('div','','split-round-head');line.append(el('small',label,'split-foot'),el('b',value));panel.append(line);};
+  note('Fixed minute observations, including rounds with no paper trades. Aggregate results appear 24 hours after official settlement; no real orders.');
+  if(!s||!s.rounds)note(s?'Collecting observations · first eligible results after 24 hours':'Awaiting the SOL research worker');
+  else{
+   stat('Official settled rounds',String(s.rounds));
+   const p=s.paired;
+   stat('Minute 5 vs. minute 10 (same rounds)',p.rounds?pc(p.five/p.rounds)+' / '+pc(p.ten/p.rounds):'No paired observations yet');
+   note(p.rounds+' paired rounds · matches to actual settlement, not returns');
+   for(const x of s.minutes){
+    const line=x.lineN?pc(x.lineMatches/x.lineN)+' ('+x.lineN+')':'No data';
+    const move=x.moved?pc(x.movementMatches/x.moved)+' ('+x.moved+')':'No data';
+    stat('Minute '+x.minute+' · above/below target match',line);
+    stat('Movement since opening match',move);
+   }
+   note('Counts in parentheses are actual observations. Missing/flat samples excluded from corresponding comparisons. Repeated minutes in the same round are not independent; accuracy alone does not establish profitability.');
+  }
+  host.append(panel);
+ }
  function renderFavoriteGroups(host,d,now,err,full=false){
   const live=Live.splitRounds(d,now,err);
   renderPaperGroups(host,Live.favoriteGroups(d,true),live,full,d,now);
@@ -1374,6 +1412,7 @@ if(typeof document!=='undefined') (()=>{
   }
   other.append(el('small','All paper research and history remain in their original tabs.','split-foot'));
   host.append(other);
+  renderSolStudy(host,d,now,full);
  }
  function splitDashboard(d,now,ok,err){
   const m=Live.splitResults(d),archive=Live.archivedResults(d,now),live=Live.splitRounds(d,now,err),host=$('splitBoard');
@@ -1382,7 +1421,7 @@ if(typeof document!=='undefined') (()=>{
   put('assetName','Favorites');
   put('feed',status.label);
   put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
-  const key=JSON.stringify(['split',m,archive,live]);
+  const key=JSON.stringify(['split',m,archive,live,Live.solStudy(d,now)]);
   if(state.key===key)return;
   state.key=key;
   host.replaceChildren();
@@ -1448,7 +1487,7 @@ if(typeof document!=='undefined') (()=>{
   put('read',ok?'Paper engine online':'Waiting for data','');
   put('why',progress===null?'Waiting for verified active-study records.':progress+' active-study simulations recorded this window. Older strict trials are separate.');
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
-  const favoriteKey=state.asset==='FAV'&&state.activeTab==='trading'?JSON.stringify([Live.splitRounds(d,now,err),Live.splitResults(d)]):'';
+  const favoriteKey=state.asset==='FAV'&&state.activeTab==='trading'?JSON.stringify([Live.splitRounds(d,now,err),Live.splitResults(d),Live.solStudy(d,now)]):'';
   const key=[favoriteKey,ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,state.asset,alt?.at,altOk,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;
