@@ -137,7 +137,7 @@ class SolObserverTests(unittest.TestCase):
         self.assertEqual((r["eligible"],r["closed"],r["wins"],r["missing"]),(2,1,1,1))
         self.assertGreater(r["net"],0)
 
-    def test_scalp_history_receipt_is_preserved_but_details_delayed(self):
+    def test_scalp_history_receipt_is_preserved_until_official_settlement(self):
         book={"yes":(5200,5),"no":(4900,5)}
         self.sample(300,61)
         self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+300,book,T+300,T+300))
@@ -146,8 +146,9 @@ class SolObserverTests(unittest.TestCase):
         self.assertEqual(p,[dict(minute=5,entered=T+300,exited=T+360)])
         f=Mock();f.final.return_value="yes"
         self.ob.settle(f,T+901)
-        self.assertNotIn("evaluated",self.ob.report(T+900+DELAY)["scalp_history"][0])
-        self.assertEqual(self.ob.report(T+901+DELAY)["scalp_history"][0]["evaluated"]["side"],"UP")
+        self.assertNotIn("evaluated",self.ob.report(T+900)["scalp_history"][0])
+        self.assertEqual(self.ob.report(T+901)["scalp_history"][0]["evaluated"]["side"],"UP")
+        self.assertEqual(self.ob.report(T+901)["scalp"]["closed"],0)
 
     def test_retry_later_fresh_quote_inside_checkpoint_only(self):
         self.sample(300,61)

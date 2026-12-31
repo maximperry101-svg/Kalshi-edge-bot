@@ -235,7 +235,7 @@ class Observer:
         return dict(version=VERSION,settled_rounds=rounds[0],latest_settlement=rounds[1],
                     minutes=minutes,paired=dict(rounds=n,five_matches=five,ten_matches=ten),
                     validation=validation, paper=self.paper_report(cutoff), scalp=self.scalp_report(cutoff),
-                    scalp_history=self.scalp_history(now,cutoff))
+                    scalp_history=self.scalp_history(now))
 
     def paper_report(self, cutoff):
         """Aggregate-only results from the independent ledger, after delay."""
@@ -262,8 +262,8 @@ class Observer:
         out["net"]/=10000
         return out
 
-    def scalp_history(self, now, cutoff):
-        """Recent completed virtual receipts; financial details only after research embargo."""
+    def scalp_history(self, now):
+        """Recent completed virtual receipts; financial details only after official finalization."""
         result=[]
         rows=self.db.execute("""SELECT s.minute,s.entered,s.exited,s.exit_fill,s.pnl,p.side,p.fill,p.cost,
             r.closes,r.resolved,r.outcome FROM sol_scalp_v1 s
@@ -273,8 +273,8 @@ class Observer:
             ORDER BY s.exited DESC LIMIT 10""",(now,))
         for minute,entered,exited,exit_fill,pnl,side,fill,cost,closes,resolved,outcome in rows:
             receipt=dict(minute=minute,entered=entered,exited=exited)
-            if outcome in ("UP","DOWN") and resolved is not None and resolved<=cutoff and closes<=cutoff:
+            if outcome in ("UP","DOWN") and resolved is not None and exited<=closes<=resolved<=now:
                 receipt["evaluated"]=dict(side=side,fill=fill/10000,exit_fill=exit_fill/10000,net=pnl/10000,
-                                             cost=cost/10000,resolved=resolved)
+                                             cost=cost/10000,resolved=resolved,closes=closes)
             result.append(receipt)
         return result

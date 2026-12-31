@@ -394,7 +394,7 @@ const Live = (() => {
   return market;
  }
  // Merge a just-closed current paper record with the persistent recent history.
- // Before the research delay only recorded timestamps are displayed.
+ // Before official settlement only recorded timestamps are displayed.
  function scalpHistory(d,now,feed){
   if(d?.mode!=='paper'||!num(now))return [];
   const seen=new Map();
@@ -402,8 +402,8 @@ const Live = (() => {
   for(const r of rows.slice(0,10)){
    if(![5,10].includes(r?.minute)||!num(r.entered)||!num(r.exited)||r.exited>now||r.exited<r.entered+60||r.exited>r.entered+75)continue;
    const e=r.evaluated;
-   const evaluated=e&&['UP','DOWN'].includes(e.side)&&[e.fill,e.exit_fill,e.net,e.cost,e.resolved].every(num)
-    &&e.resolved>=r.exited&&e.resolved<=now-86400&&e.fill>0&&e.fill<1&&e.exit_fill>0&&e.exit_fill<1
+   const evaluated=e&&['UP','DOWN'].includes(e.side)&&[e.fill,e.exit_fill,e.net,e.cost,e.resolved,e.closes].every(num)
+    &&e.closes>=r.exited&&e.resolved>=e.closes&&e.resolved<=now&&e.fill>0&&e.fill<1&&e.exit_fill>0&&e.exit_fill<1
     &&e.cost>=e.fill&&e.cost<1&&e.net>=-1&&e.net<=1?{side:e.side,fill:e.fill,exitFill:e.exit_fill,net:e.net,cost:e.cost}:null;
    seen.set(r.entered+':'+r.minute,{minute:r.minute,entered:r.entered,exited:r.exited,evaluated});
   }
@@ -1585,7 +1585,7 @@ if(typeof document!=='undefined') (()=>{
    for(const x of open)progressScalp.append(el('b','PAPER OPEN · 1 virtual contract'),el('small','Recorded '+et(x.entered,true)+' ET · waiting for modeled exit','split-foot'));
    for(const x of coverage.scalp.filter(x=>x.missing))progressScalp.append(el('small','Minute '+x.minute+' · missed exit quote, unscored','split-foot'));
   }
-  scalper.append(progressScalp,el('small',sc?.closed?sc.closed+' evaluated · '+pc(sc.wins/sc.closed)+' wins · '+Live.paperDollars(sc.net,true)+' net · '+sc.missing+' unscored':'No evaluated wins or losses yet','split-foot'));
+  scalper.append(progressScalp,el('small',sc?.closed?sc.closed+' evaluated · '+pc(sc.wins/sc.closed)+' wins · '+Live.paperDollars(sc.net,true)+' net · '+sc.missing+' unscored':'24-hour aggregate research totals pending','split-foot'));
   section.append(scalper);
   const scalpReceipts=el('article','','split-card sol-receipts-card');
   scalpReceipts.append(el('strong','SOL Scalper · trade history','split-card-title'));
@@ -1598,10 +1598,10 @@ if(typeof document!=='undefined') (()=>{
    const day=new Date(q.exited*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'});
    line.append(title,el('small',day+' · Entry '+et(q.entered,true)+' → Exit '+et(q.exited,true)+' ET','split-foot'));
    if(q.evaluated)line.append(el('small','Fill '+cents(q.evaluated.fill)+' · Exit '+cents(q.evaluated.exitFill)+' · Cost '+Live.paperDollars(q.evaluated.cost),'split-foot'));
-   else line.append(el('small','Recorded exit; full result available after research delay.','split-foot'));
+   else line.append(el('small','Recorded exit; full result available after this market officially settles.','split-foot'));
    scalpReceipts.append(line);
   }
-  scalpReceipts.append(el('small','Virtual fills with modeled fees/slippage. Financial results released after official settlement + 24 hours.','split-foot'));
+  scalpReceipts.append(el('small','Virtual fills with modeled fees/slippage. Full receipts after official settlement; research totals after 24 hours.','split-foot'));
   section.append(scalpReceipts);
   const research=favoriteDropdown(full?'sol-observer-full':'sol-observer-split','SOL minute research · expand');
   research.append(card);section.append(research);

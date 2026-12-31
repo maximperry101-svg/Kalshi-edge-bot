@@ -309,7 +309,8 @@ def research_worker(path):
                         SOL_RESEARCH=aggregate
                     print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],
                           "virtual entries",aggregate["virtual_entries_recorded"],"scalp entries",aggregate["scalp_entries_recorded"],
-                          "scalp exits",aggregate["scalp_exits_recorded"],flush=True)
+                          "scalp exits",aggregate["scalp_exits_recorded"],
+                          "finalized scalp history",sum("evaluated" in r for r in aggregate["scalp_history"]),flush=True)
                     p=aggregate["paired"]
                     if p["rounds"]>=10:
                         print("SOL observer delayed aggregate paired",p["rounds"],
