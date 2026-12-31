@@ -262,6 +262,8 @@ def run(asset,path):
                 if observer is not None:
                     try:
                         observer.observe(window,target,at,feeds,time.time())
+                        if observer.paper_checkpoint(window,target,at,book,bt,time.time()):
+                            print("SOL virtual checkpoint recorded",flush=True)
                         coverage=observer.progress(window,target,at,time.time())
                     except Exception as exc:
                         if now>=next_log: print("SOL observer",type(exc).__name__,flush=True)
@@ -297,10 +299,12 @@ def research_worker(path):
                     observer.settle(feed,now)
                     aggregate=observer.report(now)
                     count=db.execute("SELECT COUNT(*) FROM sol_minute_v1").fetchone()[0]
-                    aggregate.update(samples_recorded=count, checked_at=now)
+                    aggregate.update(samples_recorded=count, checked_at=now,
+                                     virtual_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_checkpoint_paper_v1").fetchone()[0])
                     with LOCK:
                         SOL_RESEARCH=aggregate
-                    print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],flush=True)
+                    print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],
+                          "virtual entries",aggregate["virtual_entries_recorded"],flush=True)
                     p=aggregate["paired"]
                     if p["rounds"]>=10:
                         print("SOL observer delayed aggregate paired",p["rounds"],

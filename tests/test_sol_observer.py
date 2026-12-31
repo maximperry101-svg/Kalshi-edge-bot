@@ -93,3 +93,23 @@ class SolObserverTests(unittest.TestCase):
         self.assertIsNone(self.ob.progress(self.window,60,T+900,T+900))
         w=("KXSOL15M-NEXT",T+900,T+1800)
         self.assertEqual(self.ob.progress(w,60,T+900,T+900)["slots"],[])
+
+    def test_virtual_checkpoints_paper_only_fresh_and_immutable(self):
+        book={"yes":(5200,5),"no":(4900,5)}
+        self.sample(300,61)
+        self.assertFalse(self.ob.paper_checkpoint(self.window,60,T+300,book,T+295,T+300))
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+300,book,T+300,T+300))
+        self.assertFalse(self.ob.paper_checkpoint(self.window,60,T+300,book,T+300,T+300))
+        self.sample(600,59)
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+600,book,T+600,T+600))
+        p=self.ob.progress(self.window,60,T+600,T+600)
+        self.assertEqual(p["virtual_entries"],[dict(minute=5,entered=T+300),dict(minute=10,entered=T+600)])
+        self.assertNotIn("side",str(p))
+        f=Mock();f.final.return_value="yes"
+        self.ob.settle(f,T+901)
+        self.assertEqual(self.ob.report(T+900+DELAY)["paper"]["5"]["closed"],0)
+        r=self.ob.report(T+901+DELAY)
+        self.assertEqual(r["paper"]["5"]["wins"],1)
+        self.assertEqual(r["paper"]["10"]["wins"],0)
+        self.assertGreater(r["paper"]["5"]["net"],0)
+        self.assertLess(r["paper"]["10"]["net"],0)

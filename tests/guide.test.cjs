@@ -638,3 +638,14 @@ test('SOL observer live view labels recorded checkpoints and clears stale or cro
  a.research_coverage.market='KXSOL15M-OTHER';assert.equal(read(now).coverage,null);
  a.research_coverage.market=a.market;a.research_coverage.slots=[0,11];assert.equal(read(now).coverage,null);
 });
+
+test('SOL checkpoint virtual entry metadata does not expose direction or fill',()=>{
+ const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
+ a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601,
+   virtual_entries:[{minute:5,entered:1300,side:'UP',fill:.5},{minute:10,entered:1601,side:'DOWN',fill:.4}]};
+ const p=Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage;
+ assert.deepEqual(p.entries,[{minute:5,entered:1300},{minute:10,entered:1601}]);
+ assert.doesNotMatch(JSON.stringify(p),/side|fill/);
+ a.research_coverage.virtual_entries[1].entered=now+1;
+ assert.equal(Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage.entries,null);
+});
