@@ -296,6 +296,12 @@ def research_worker(path):
                     with LOCK:
                         SOL_RESEARCH=aggregate
                     print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],flush=True)
+                    p=aggregate["paired"]
+                    if p["rounds"]>=10:
+                        print("SOL observer delayed aggregate paired",p["rounds"],
+                              "minute5_matches",p["five_matches"],"minute10_matches",p["ten_matches"],
+                              "changed_sides",aggregate["validation"]["five_only"]+aggregate["validation"]["ten_only"],
+                              "daily_groups",len(aggregate["validation"]["days"]),flush=True)
                     time.sleep(60)
         except Exception as exc:
             print("SOL observer retry",type(exc).__name__,flush=True)

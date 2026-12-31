@@ -87,17 +87,45 @@ class Observer:
                 else:
                     a["moved"]+=1
                     a["movement_matches"]+=int((spot>opened_spot)==(outcome=="UP"))
-        # Matched subset so five/ten-minute comparison isn't a sampling artifact.
-        paired=self.db.execute("""SELECT p.spot,q.spot,r.target,r.outcome
+        # Compare checkpoints on the same markets, not on different missing-data subsets.
+        # Each row is an officially resolved round at least one day old.
+        paired=self.db.execute("""SELECT p.spot,q.spot,r.target,r.outcome,r.opened,o.spot
             FROM sol_observed_round_v1 r
             JOIN sol_minute_v1 p ON p.market=r.market AND p.minute=5
             JOIN sol_minute_v1 q ON q.market=r.market AND q.minute=10
+            LEFT JOIN sol_minute_v1 o ON o.market=r.market AND o.minute=0
             WHERE r.outcome IN ('UP','DOWN') AND r.resolved<=? AND r.closes<=?
                 AND p.spot!=r.target AND q.spot!=r.target""",(cutoff,cutoff))
-        n=five=ten=0
-        for p,q,target,outcome in paired:
+        n=five=ten=both=five_only=ten_only=neither=up=0
+        movement_n=movement_five=movement_ten=0
+        daily={}
+        for p,q,target,outcome,opened,opening_spot in paired:
             n+=1
-            five+=int((p>target)==(outcome=="UP"))
-            ten+=int((q>target)==(outcome=="UP"))
+            is_up=outcome=="UP"
+            up+=int(is_up)
+            p_hit=(p>target)==is_up
+            q_hit=(q>target)==is_up
+            five+=int(p_hit)
+            ten+=int(q_hit)
+            both+=int(p_hit and q_hit)
+            five_only+=int(p_hit and not q_hit)
+            ten_only+=int(not p_hit and q_hit)
+            neither+=int(not p_hit and not q_hit)
+            if opening_spot is not None and p!=opening_spot and q!=opening_spot:
+                movement_n+=1
+                movement_five+=int((p>opening_spot)==is_up)
+                movement_ten+=int((q>opening_spot)==is_up)
+            # Group by UTC day of the market opening. Publish only sufficiently
+            # populated daily aggregates and never an individual record.
+            day=int(opened//86400)
+            d=daily.setdefault(day,dict(rounds=0,five_matches=0,ten_matches=0))
+            d["rounds"]+=1
+            d["five_matches"]+=int(p_hit)
+            d["ten_matches"]+=int(q_hit)
+        days=[dict(day=k,**v) for k,v in sorted(daily.items(),reverse=True) if v["rounds"]>=10][:7]
+        validation=dict(both=both,five_only=five_only,ten_only=ten_only,neither=neither,
+                        majority=max(up,n-up),movement_rounds=movement_n,
+                        movement_five=movement_five,movement_ten=movement_ten,days=days)
         return dict(version=VERSION,settled_rounds=rounds[0],latest_settlement=rounds[1],
-                    minutes=minutes,paired=dict(rounds=n,five_matches=five,ten_matches=ten))
+                    minutes=minutes,paired=dict(rounds=n,five_matches=five,ten_matches=ten),
+                    validation=validation)

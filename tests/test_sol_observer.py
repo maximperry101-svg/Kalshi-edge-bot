@@ -58,3 +58,24 @@ class SolObserverTests(unittest.TestCase):
         self.assertEqual(r["minutes"]["5"]["equal"],1)
         self.assertEqual(r["minutes"]["5"]["flat"],1)
         self.assertEqual(r["minutes"]["5"]["line_matches"],0)
+
+    def test_matched_false_starts_and_daily_aggregate(self):
+        # Four kinds of paired outcomes, plus a missing checkpoint.
+        examples=[(61,61,"yes"),(61,59,"yes"),(59,61,"yes"),(59,59,"yes")]
+        for i,(p,q,outcome) in enumerate(examples*3):
+            start=T+i*900
+            w=("KXSOL15M-"+str(i),start,start+900)
+            for minute,spot in [(0,60),(5,p),(10,q)]:
+                at=start+minute*60
+                self.ob.observe(w,60,at,dict(a=spot,b=spot,c=spot),at)
+            feed=Mock();feed.final.return_value=outcome
+            self.ob.settle(feed,start+901)
+        r=self.ob.report(T+12*900+DELAY+2)
+        v=r["validation"]
+        self.assertEqual(r["paired"],dict(rounds=12,five_matches=6,ten_matches=6))
+        self.assertEqual([v[k] for k in ("both","five_only","ten_only","neither")],[3,3,3,3])
+        self.assertEqual(v["movement_rounds"],12)
+        self.assertEqual(v["majority"],12)
+        self.assertEqual(len(v["days"]),1)
+        self.assertEqual(v["days"][0]["rounds"],12)
+        self.assertNotIn("KXSOL",str(r))

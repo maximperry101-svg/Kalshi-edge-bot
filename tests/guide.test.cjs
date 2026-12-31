@@ -613,3 +613,14 @@ test('SOL recent history includes closed receipts from both lanes, excludes othe
  const a=Live.solRecent(d,now);assert.deepEqual(a.map(q=>q.label),['Late','Early']);assert.deepEqual(a.map(q=>q.pnl),[-.53,.47]);
  assert.deepEqual(Live.solRecent({...d,mode:'live'},now),[]);
 });
+
+test('SOL validation checks matched subset arithmetic and delayed day aggregates',()=>{
+ const now=1800086400,m={observed:12,above:6,below:6,equal:0,line_matches:6,moved:12,movement_matches:6,flat:0};
+ const v={both:3,five_only:3,ten_only:3,neither:3,majority:8,movement_rounds:12,movement_five:6,movement_ten:6,days:[{day:Math.floor((now-2*86400)/86400),rounds:12,five_matches:6,ten_matches:6}]};
+ const r={version:'sol-minute-observer-v1',settled_rounds:12,latest_settlement:now-86400,minutes:Object.fromEntries(Array.from({length:14},(_,i)=>[i+1,m])),paired:{rounds:12,five_matches:6,ten_matches:6},validation:v};
+ const parse=r=>Live.solStudy({mode:'paper',sol_research:r},now);
+ assert.equal(parse(r).validation.five_only,3);
+ assert.equal(parse({...r,validation:{...v,neither:4}}).validation,null);
+ assert.equal(parse({...r,validation:{...v,days:[{...v.days[0],day:Math.floor(now/86400)}]}}).validation,null);
+ assert.equal(parse({...r,validation:null}).validation,null);
+});
