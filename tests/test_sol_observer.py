@@ -136,3 +136,15 @@ class SolObserverTests(unittest.TestCase):
         r=self.ob.report(T+901+DELAY)["scalp"]
         self.assertEqual((r["eligible"],r["closed"],r["wins"],r["missing"]),(2,1,1,1))
         self.assertGreater(r["net"],0)
+
+    def test_scalp_history_receipt_is_preserved_but_details_delayed(self):
+        book={"yes":(5200,5),"no":(4900,5)}
+        self.sample(300,61)
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+300,book,T+300,T+300))
+        self.assertEqual(self.ob.scalp_step(self.window,60,T+360,book,T+360,T+360),1)
+        p=self.ob.report(T+361)["scalp_history"]
+        self.assertEqual(p,[dict(minute=5,entered=T+300,exited=T+360)])
+        f=Mock();f.final.return_value="yes"
+        self.ob.settle(f,T+901)
+        self.assertNotIn("evaluated",self.ob.report(T+900+DELAY)["scalp_history"][0])
+        self.assertEqual(self.ob.report(T+901+DELAY)["scalp_history"][0]["evaluated"]["side"],"UP")

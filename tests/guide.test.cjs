@@ -577,7 +577,7 @@ test('full favorites display four cards, expanded details, and preserves the ori
  const fn=new Function('Live','el','state','num','pc','color','cash','cents','dir','et','names',code+';return renderFavoriteGroups;')
  (Live,el,state,num,pc,color,cash,cents,dir,String,names);
  const host=el('div');fn(host,d,now,'',true);
- assert.equal(host.children.length,5);assert.match(JSON.stringify(host.children[3]),/Solana minute study/);assert.equal(host.children[3].children[1].tag,"article");const favorites=host.children.slice(0,3).flatMap(g=>g.children.at(-1).children);
+ assert.equal(host.children.length,5);assert.match(JSON.stringify(host.children[3]),/Solana minute study/);assert.equal(host.children[3].children[1].tag,"article");assert.match(JSON.stringify(host.children[3].children[1]),/Active paper trades/);assert.match(JSON.stringify(host.children[3].children[2]),/SOL Scalper · trade history/);assert.equal(host.children[3].children[3].tag,"details");assert.equal(host.children[3].children[3].open,false);const favorites=host.children.slice(0,3).flatMap(g=>g.children.at(-1).children);
  assert.deepEqual(favorites.map(c=>c.children[0].text),['Early Breakout','Late Breakout','Late Breakout','Early Breakout']);
  assert.equal(favorites[0].children.at(-1).open,true);assert.match(JSON.stringify(favorites[0]),/Full Bitcoin paper history/);
  assert.equal(host.children[4].open,false);assert.match(JSON.stringify(host.children[4]),/Sweep|Pullback/);
@@ -660,4 +660,16 @@ test('SOL scalp live status uses actual recorded open and exit timestamps only',
  assert.doesNotMatch(JSON.stringify(p),/side|pnl/);
  a.research_coverage.scalp_entries[0].exited=1302;
  assert.equal(Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage.scalp,null);
+});
+
+test('SOL scalp history deduplicates real closed metadata, reveals only evaluated old receipts',()=>{
+ const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
+ const row={minute:5,entered:1301,exited:1361,evaluated:{side:'UP',fill:.5,exit_fill:.6,net:.08,cost:.51,resolved:now}};
+ d.sol_research={scalp_history:[row]};
+ a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601,
+  virtual_entries:[{minute:5,entered:1301},{minute:10,entered:1601}],scalp_entries:[{minute:5,entered:1301,exited:1361},{minute:10,entered:1601,exited:null}]};
+ const live=Live.solLive(d,now,Live.splitRounds(d,now,'').SOL);
+ const h=Live.scalpHistory(d,now,live);assert.equal(h.length,1);assert.equal(h[0].evaluated,null);
+ const historical=Live.scalpHistory(d,now+86400,null);assert.equal(historical[0].evaluated.side,'UP');
+ assert.equal(Live.scalpHistory({...d,mode:'live'},now,null).length,0);
 });
