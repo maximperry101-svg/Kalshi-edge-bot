@@ -382,7 +382,11 @@ const Live = (() => {
    if(!num(c.last_at)||c.last_at>a.at||offset<0||offset>10)return market;
   }else if(c.last_at!==null)return market;
   const slots=Array.from({length:15},(_,i)=>c.slots.includes(i)?'captured':elapsed-i*60>10?'missed':'pending');
-  market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at};
+  const entries=Array.isArray(c.virtual_entries)&&c.virtual_entries.length<=2&&c.virtual_entries.every((e,i)=>
+   [5,10].includes(e?.minute)&&c.slots.includes(e.minute)&&num(e.entered)&&e.entered<=a.at
+   &&e.entered>=a.end-900+e.minute*60&&e.entered<=a.end-900+e.minute*60+10
+   &&(i===0||e.minute>c.virtual_entries[i-1].minute))?c.virtual_entries.map(e=>({minute:e.minute,entered:e.entered})):null;
+  market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at,entries};
   return market;
  }
  function solStudy(d,now){
@@ -412,7 +416,14 @@ const Live = (() => {
    validation=Object.fromEntries(keys.map(k=>[k,v[k]]));
    validation.days=v.days.map(x=>({day:x.day,rounds:x.rounds,five_matches:x.five_matches,ten_matches:x.ten_matches}));
   }
-  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,validation,
+  let paper=null;
+  if(count(r.virtual_entries_recorded)&&r.paper&&[5,10].every(k=>{
+   const x=r.paper[k];return count(x?.closed)&&count(x.wins)&&x.closed<=r.settled_rounds&&x.wins<=x.closed
+   &&num(x.net)&&x.net>=-(x.closed-x.wins)&&x.net<=x.wins&&(x.closed||x.net===0);
+  })&&r.paper[5].closed+r.paper[10].closed<=r.virtual_entries_recorded){
+   paper={entries:r.virtual_entries_recorded,results:[5,10].map(k=>({minute:k,closed:r.paper[k].closed,wins:r.paper[k].wins,net:r.paper[k].net}))};
+  }
+  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,validation,paper,
    samples:count(r.samples_recorded)?r.samples_recorded:null,online:num(r.checked_at)&&now-r.checked_at>=-2&&now-r.checked_at<=150};
  }
  function archivedResults(d,now){
@@ -1444,7 +1455,7 @@ if(typeof document!=='undefined') (()=>{
   const card=el('article','','split-card sol-research-card');
   const s=Live.solStudy(d,now),feed=Live.solLive(d,now,live?.SOL);
   card.append(el('strong','Solana minute study · live','split-card-title'),
-   el('small','Research observer · no paper or real orders','split-foot'));
+   el('small','Observer + virtual checkpoint experiment · no real orders','split-foot'));
   const prices=el('div','','sol-live-prices');
   for(const [label,value] of [['Current SOL spot estimate',feed?.spot],['Market line',feed?.target]]){
    const box=el('div','','sol-live-price');
@@ -1466,6 +1477,19 @@ if(typeof document!=='undefined') (()=>{
    progress.append(el('small',num(coverage.lastAt)?'Latest sample '+et(coverage.lastAt,true)+' ET':'No sample captured yet in this round','split-foot'));
   }
   card.append(progress);
+  const practice=el('div','','split-decision');
+  practice.append(el('b','Virtual checkpoint entries'));
+  if(coverage?.entries){
+   for(const m of [5,10]){
+    const entry=coverage.entries.find(e=>e.minute===m);
+    practice.append(el('small','Minute '+m+' · '+(entry?'PAPER ENTRY RECORDED · '+et(entry.entered,true)+' ET':coverage.minute>=m&&coverage.slots[m]!=='pending'?'No entry recorded':'Waiting for checkpoint'),'split-foot'));
+   }
+  }else practice.append(el('small','Waiting for verified experiment status','split-foot'));
+  practice.append(el('small',s?.paper?s.paper.entries+' total virtual entries · not trade signals':'Virtual entry totals loading','split-foot'));
+  if(s?.paper)for(const a of s.paper.results){
+   practice.append(el('small','Minute '+a.minute+' · '+a.closed+' evaluated'+(a.closed?' · '+pc(a.wins/a.closed)+' won · '+Live.paperDollars(a.net,true):' · no win rate yet'),'split-foot'));
+  }
+  card.append(practice);
   const stats=el('div','','split-stats');
   stats.append(el('b',s?.samples!==null&&s?.samples!==undefined?s.samples+' samples':'— samples'),
    el('b',s?s.rounds+' settled':'— settled'));
@@ -1475,7 +1499,7 @@ if(typeof document!=='undefined') (()=>{
   const panel=favoriteDropdown(full?'sol-study-full':'sol-study-split','Detailed minute research');
   const note=text=>panel.append(el('small',text,'split-foot'));
   const stat=(label,value)=>{const line=el('div','','split-round-head');line.append(el('small',label,'split-foot'),el('b',value));panel.append(line);};
-  note('Fixed minute observations, including rounds with no paper trades. Research only.');
+  note('Fixed minute observations including rounds without paper entries. Virtual checkpoint fills use sampled quotes and modeled fees; aggregate results are delayed 24 hours.');
   if(s?.validation&&s.paired.rounds){
    const v=s.validation,n=s.paired.rounds;
    panel.append(el('b','Matched opening-window checks','split-card-title'));

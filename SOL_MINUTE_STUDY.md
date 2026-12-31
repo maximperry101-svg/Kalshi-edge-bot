@@ -26,3 +26,12 @@ and movement since opening on a matched subset with non-flat movement. Daily
 UTC aggregates with at least ten paired rounds are displayed for the latest
 seven eligible days. All tables are retrospective; days and minute observations
 can be correlated, and these results are not estimates of executable profit.
+
+A separate paper checkpoint ledger records one hypothetical contract at minute
+5 and minute 10, only if that minute's immutable observation and corresponding
+two-sided quote are fresh. No real order, API credential, or execution code is
+used. Quotes must support at least one contract, be within the spread limit, and
+have a valid modeled net cost after fee/slippage. Current-round status exposes
+only whether/when a virtual record was written. The simulation is not a
+recommendation, and statistics are delayed 24 hours after official settlement.
+The unchanged observer and existing strict SOL paper traders remain separate.

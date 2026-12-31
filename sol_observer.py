@@ -1,4 +1,5 @@
-"""SOL-only observational study. No order, sizing, trade, or alert interfaces.
+"""SOL-only observational study and isolated virtual checkpoint experiment.
+No account, real order, or alert interfaces.
 
 Capture fixed minute checkpoints using the existing verified spot feed. The
 research results are aggregate-only and embargoed until 24 hours after official
@@ -6,6 +7,9 @@ settlement. Minute observations aren't independent trades.
 """
 import math
 import statistics
+
+import opening
+import scalps
 
 DELAY = 86400
 MINUTES = tuple(range(1, 15))
@@ -25,6 +29,11 @@ class Observer:
                 market TEXT NOT NULL, minute INTEGER NOT NULL CHECK(minute BETWEEN 0 AND 14),
                 at REAL NOT NULL, spot REAL NOT NULL,
                 PRIMARY KEY(market,minute))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS sol_checkpoint_paper_v1(
+                market TEXT NOT NULL, minute INTEGER NOT NULL CHECK(minute IN (5,10)),
+                entered REAL NOT NULL, side TEXT NOT NULL CHECK(side IN ('UP','DOWN')),
+                ask INTEGER NOT NULL, fill INTEGER NOT NULL, cost INTEGER NOT NULL,
+                PRIMARY KEY(market,minute), CHECK(ask>0 AND fill>ask AND cost>=fill AND cost<10000))""")
 
     def observe(self, window, target, at, feeds, now):
         market, opened, closes = window
@@ -47,6 +56,37 @@ class Observer:
                 return
             self.db.execute("INSERT OR IGNORE INTO sol_minute_v1 VALUES(?,?,?,?)",(market,minute,at,spot))
 
+    def paper_checkpoint(self, window, target, at, book, book_at, now):
+        """Record a one-contract hypothetical fill at either pre-fixed checkpoint.
+        Same verified immutable observation, fresh displayed quote, no reconstruction.
+        """
+        market,opened,closes=window
+        if (not isinstance(market,str) or not market.startswith("KXSOL15M-") or
+            not all(finite(v) for v in (opened,closes,target,at,book_at,now)) or
+            closes-opened!=900 or target<=0 or not opened<=at<closes or
+            not 0<=now-at<=3 or not 0<=now-book_at<=4 or not scalps._valid(book)):
+            return False
+        minute=int((at-opened)//60)
+        if minute not in (5,10) or at-opened-minute*60>10:
+            return False
+        row=self.db.execute("""SELECT p.at,p.spot,r.opened,r.closes,r.target,r.outcome
+            FROM sol_minute_v1 p JOIN sol_observed_round_v1 r ON r.market=p.market
+            WHERE p.market=? AND p.minute=?""",(market,minute)).fetchone()
+        if not row or row[0]!=at or tuple(row[2:5])!=(opened,closes,target) or row[5] is not None or row[1]==target:
+            return False
+        if min(q[1] for q in book.values())<1 or sum(book[k][0] for k in ("yes","no"))-10000>200:
+            return False
+        side="UP" if row[1]>target else "DOWN"
+        ask=book["yes" if side=="UP" else "no"][0]
+        fill=ask+scalps.SLIP
+        cost=fill+opening.fee(fill) if fill<10000 else 10000
+        if cost>=10000:
+            return False
+        with self.db:
+            result=self.db.execute("INSERT OR IGNORE INTO sol_checkpoint_paper_v1 VALUES(?,?,?,?,?,?,?)",
+                                   (market,minute,at,side,ask,fill,cost))
+        return result.rowcount==1
+
     def progress(self, window, target, at, now):
         """Current-round collection metadata only. No sample prices or forecasts."""
         market, opened, closes=window
@@ -60,7 +100,9 @@ class Observer:
         points=self.db.execute("""SELECT minute,at FROM sol_minute_v1
             WHERE market=? AND at<=? ORDER BY minute""",(market,at)).fetchall()
         slots=[p[0] for p in points]
-        return dict(market=market,closes=closes,at=at,slots=slots,last_at=points[-1][1] if points else None)
+        entries=self.db.execute("SELECT minute,entered FROM sol_checkpoint_paper_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
+        return dict(market=market,closes=closes,at=at,slots=slots,last_at=points[-1][1] if points else None,
+                    virtual_entries=[dict(minute=m,entered=t) for m,t in entries])
 
     def settle(self, feed, now):
         # One due lookup per cycle at most, with older delayed results rotated.
@@ -143,4 +185,16 @@ class Observer:
                         movement_five=movement_five,movement_ten=movement_ten,days=days)
         return dict(version=VERSION,settled_rounds=rounds[0],latest_settlement=rounds[1],
                     minutes=minutes,paired=dict(rounds=n,five_matches=five,ten_matches=ten),
-                    validation=validation)
+                    validation=validation, paper=self.paper_report(cutoff))
+
+    def paper_report(self, cutoff):
+        """Aggregate-only results from the independent ledger, after delay."""
+        stats={str(k):dict(closed=0,wins=0,net=0) for k in (5,10)}
+        rows=self.db.execute("""SELECT p.minute,COUNT(*),SUM(p.side=r.outcome),
+            SUM((p.side=r.outcome)*10000-p.cost)
+            FROM sol_checkpoint_paper_v1 p JOIN sol_observed_round_v1 r ON r.market=p.market
+            WHERE r.outcome IN ('UP','DOWN') AND r.resolved<=? AND r.closes<=?
+            GROUP BY p.minute""",(cutoff,cutoff))
+        for minute,n,w,net in rows:
+            stats[str(minute)]=dict(closed=n,wins=w,net=net/10000)
+        return stats
