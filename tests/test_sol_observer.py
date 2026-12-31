@@ -1,0 +1,60 @@
+import sqlite3
+import unittest
+from unittest.mock import Mock
+from sol_observer import Observer,DELAY
+
+T=1800000000
+class SolObserverTests(unittest.TestCase):
+    def setUp(self):
+        self.db=sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.ob=Observer(self.db)
+        self.window=("KXSOL15M-TEST",T,T+900)
+
+    def sample(self, sec, price, window=None, age=0):
+        self.ob.observe(window or self.window,60,T+sec,dict(a=price,b=price,c=price),T+sec+age)
+
+    def test_fixed_minute_and_delay(self):
+        self.sample(2,60)
+        self.sample(300,61)
+        self.sample(303,59) # first valid observation immutable
+        self.sample(600,59)
+        self.sample(611,61) # outside window
+        self.sample(720,61,age=4)
+        self.sample(120,61,window=("KXBTC15M-TEST",T,T+900))
+        feed=Mock();feed.final.return_value="yes"
+        self.ob.settle(feed,T+899)
+        feed.final.assert_not_called()
+        self.ob.settle(feed,T+901)
+        self.assertEqual(self.ob.report(T+901+DELAY-1)["settled_rounds"],0)
+        r=self.ob.report(T+901+DELAY)
+        self.assertEqual(r["settled_rounds"],1)
+        self.assertEqual(r["minutes"]["5"]["line_matches"],1)
+        self.assertEqual(r["minutes"]["10"]["line_matches"],0)
+        self.assertEqual(r["minutes"]["5"]["movement_matches"],1)
+        self.assertEqual(r["minutes"]["12"]["observed"],0)
+        self.assertEqual(r["paired"],dict(rounds=1,five_matches=1,ten_matches=0))
+        self.assertNotIn("KXSOL",str(r))
+
+    def test_no_open_is_not_movement_and_missing_settlement_retries(self):
+        self.sample(300,61)
+        feed=Mock();feed.final.return_value=None
+        self.ob.settle(feed,T+1000)
+        self.assertEqual(self.ob.report(T+1000+DELAY)["settled_rounds"],0)
+        feed.final.return_value="no"
+        self.ob.settle(feed,T+1060)
+        r=self.ob.report(T+1060+DELAY)
+        self.assertEqual(r["minutes"]["5"]["observed"],1)
+        self.assertEqual(r["minutes"]["5"]["moved"],0)
+        self.assertEqual(r["paired"]["rounds"],0)
+
+    def test_restart_and_ties(self):
+        self.sample(1,60)
+        self.ob=Observer(self.db)
+        self.sample(300,60)
+        feed=Mock();feed.final.return_value="yes"
+        self.ob.settle(feed,T+1000)
+        r=self.ob.report(T+1000+DELAY)
+        self.assertEqual(r["minutes"]["5"]["equal"],1)
+        self.assertEqual(r["minutes"]["5"]["flat"],1)
+        self.assertEqual(r["minutes"]["5"]["line_matches"],0)

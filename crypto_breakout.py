@@ -13,12 +13,22 @@ import live_feed
 import opening
 import scalps
 import traders
+import sol_observer
 
 ASSETS = ("ETH", "SOL")
 LANES = ("early", "late")
 REFERENCE = 50000.0  # frozen BTC reference; $2/$5 -> 0.4/1 basis points
 SNAPSHOTS = {}
 LOCK = threading.Lock()
+SOL_RESEARCH = None
+
+
+def sol_research_snapshot(now):
+    with LOCK:
+        r = SOL_RESEARCH
+    if r and (r["latest_settlement"] is None or r["latest_settlement"] <= now-sol_observer.DELAY):
+        return r
+    return None
 
 
 def spot_sources(asset):
@@ -222,6 +232,12 @@ def run(asset,path):
     # Separate threads, HTTP sessions and persistent ledgers; never call scalps.step or mutate BTC state.
     with db_utils.get_db_connection(path) as db, requests.Session() as session, ThreadPoolExecutor(max_workers=5) as pool:
         pair=Pair(db,asset)
+        observer=None
+        if asset=="SOL":
+            try:
+                observer=sol_observer.Observer(db)
+            except Exception as exc:
+                print("SOL observer unavailable",type(exc).__name__,flush=True)
         feed=live_feed.LiveFeed(session,pool,f"KX{asset}15M",spot_sources(asset))
         bars=None
         future=None
@@ -242,6 +258,11 @@ def run(asset,path):
                     next_candle=now+15
                 window,target,at,feeds,book,bt=feed.sample()
                 pair.step(window,target,at,feeds,book,bt,bars,time.time())
+                if observer is not None:
+                    try:
+                        observer.observe(window,target,at,feeds,time.time())
+                    except Exception as exc:
+                        if now>=next_log: print("SOL observer",type(exc).__name__,flush=True)
                 report=pair.report(window[0],book if bt is not None and 0<=time.time()-bt<=4 else None,
                                    at,statistics.median(feeds.values()),target,window[2],len(feeds),bars)
             except Exception as exc:
@@ -259,7 +280,30 @@ def run(asset,path):
             time.sleep(max(.4,3.4-(time.monotonic()-start)))
 
 
+def research_worker(path):
+    global SOL_RESEARCH
+    while True:
+        try:
+            with db_utils.get_db_connection(path) as db, requests.Session() as session:
+                observer=sol_observer.Observer(db)
+                feed=opening.Quotes(session)
+                while True:
+                    now=time.time()
+                    observer.settle(feed,now)
+                    aggregate=observer.report(now)
+                    with LOCK:
+                        SOL_RESEARCH=aggregate
+                    count=db.execute("SELECT COUNT(*) FROM sol_minute_v1").fetchone()[0]
+                    print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],flush=True)
+                    time.sleep(60)
+        except Exception as exc:
+            print("SOL observer retry",type(exc).__name__,flush=True)
+            time.sleep(60)
+
+
 def start(prefix):
+    threading.Thread(target=research_worker,args=(prefix+".sol.breakout.sqlite3",),
+                     daemon=True,name="SOL-minute-observer").start()
     for i,asset in enumerate(ASSETS):
         def worker(asset=asset,delay=i):
             time.sleep(delay)

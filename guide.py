@@ -132,7 +132,8 @@ def export(detail, now):
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now),
-                historical_breakout=historical_breakout.read_report(now))
+                historical_breakout=historical_breakout.read_report(now),
+                sol_research=crypto_breakout.sol_research_snapshot(now))
     if not valid:
         data["entry_ready"]=False
         data["breakout_preview"]=None

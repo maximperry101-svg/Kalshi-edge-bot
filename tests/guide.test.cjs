@@ -544,7 +544,7 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
  assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
  assert.match(text,/Fill 53¢/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
- assert.equal(boxes.splitBoard.children.length,4);
+ assert.equal(boxes.splitBoard.children.length,5);assert.match(text,/Solana minute study/);
  assert.equal(boxes.splitBoard.children[3].tag,'details');assert.equal(boxes.splitBoard.children[3].open,false);
  render(d,now+10,false,'Offline');text=JSON.stringify(boxes.splitBoard);
  assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
@@ -574,9 +574,19 @@ test('full favorites display four cards, expanded details, and preserves the ori
  const fn=new Function('Live','el','state','num','pc','color','cash','cents','dir','et','names',code+';return renderFavoriteGroups;')
  (Live,el,state,num,pc,color,cash,cents,dir,String,names);
  const host=el('div');fn(host,d,now,'',true);
- assert.equal(host.children.length,4);const favorites=host.children.slice(0,3).flatMap(g=>g.children.at(-1).children);
+ assert.equal(host.children.length,5);assert.match(JSON.stringify(host.children[4]),/Solana minute study/);const favorites=host.children.slice(0,3).flatMap(g=>g.children.at(-1).children);
  assert.deepEqual(favorites.map(c=>c.children[0].text),['Early Breakout','Late Breakout','Late Breakout','Early Breakout']);
  assert.equal(favorites[0].children.at(-1).open,true);assert.match(JSON.stringify(favorites[0]),/Full Bitcoin paper history/);
  assert.equal(host.children[3].open,false);assert.match(JSON.stringify(host.children[3]),/Sweep|Pullback/);
  assert.match(source,/asset:'FAV'/);assert.match(source,/!\['BTC','FAV'\]\.includes\(state.asset\)/);
+});
+
+test('Solana study shows only delayed, internally consistent aggregate results',()=>{
+ const now=1800086400, m={observed:1,above:1,below:0,equal:0,line_matches:1,moved:1,movement_matches:1,flat:0};
+ const r={version:'sol-minute-observer-v1',settled_rounds:1,latest_settlement:now-86400,minutes:Object.fromEntries(Array.from({length:14},(_,i)=>[i+1,m])),paired:{rounds:1,five_matches:1,ten_matches:0}};
+ const d={mode:'paper',sol_research:r};
+ assert.equal(Live.solStudy(d,now).paired.five,1);
+ assert.equal(Live.solStudy(d,now-1),null);
+ assert.equal(Live.solStudy({...d,mode:'live'},now),null);
+ assert.equal(Live.solStudy({...d,sol_research:{...r,paired:{...r.paired,ten_matches:2}}},now),null);
 });
