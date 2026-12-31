@@ -649,3 +649,15 @@ test('SOL checkpoint virtual entry metadata does not expose direction or fill',(
  a.research_coverage.virtual_entries[1].entered=now+1;
  assert.equal(Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage.entries,null);
 });
+
+test('SOL scalp live status uses actual recorded open and exit timestamps only',()=>{
+ const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
+ a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601,
+  virtual_entries:[{minute:5,entered:1301},{minute:10,entered:1601}],
+  scalp_entries:[{minute:5,entered:1301,exited:1361,pnl:.15,side:'UP'},{minute:10,entered:1601,exited:null,side:'DOWN'}]};
+ const p=Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage;
+ assert.deepEqual(p.scalp,[{minute:5,entered:1301,exited:1361,missing:false},{minute:10,entered:1601,exited:null,missing:false}]);
+ assert.doesNotMatch(JSON.stringify(p),/side|pnl/);
+ a.research_coverage.scalp_entries[0].exited=1302;
+ assert.equal(Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage.scalp,null);
+});

@@ -113,3 +113,26 @@ class SolObserverTests(unittest.TestCase):
         self.assertEqual(r["paper"]["10"]["wins"],0)
         self.assertGreater(r["paper"]["5"]["net"],0)
         self.assertLess(r["paper"]["10"]["net"],0)
+
+    def test_scalp_short_virtual_exit_and_missing_result(self):
+        book={"yes":(5200,5),"no":(4900,5)}
+        self.sample(300,61)
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+300,book,T+300,T+300))
+        self.assertEqual(self.ob.scalp_step(self.window,60,T+359,book,T+359,T+359),0)
+        self.assertEqual(self.ob.scalp_step(self.window,60,T+360,book,T+355,T+360),0)
+        sale={"yes":(6200,5),"no":(3900,5)}
+        self.assertEqual(self.ob.scalp_step(self.window,60,T+360,sale,T+360,T+360),1)
+        self.assertEqual(self.ob.scalp_step(self.window,60,T+361,sale,T+361,T+361),0)
+        self.sample(600,59)
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+600,book,T+600,T+600))
+        self.assertEqual(self.ob.scalp_step(self.window,60,T+676,sale,T+676,T+676),0)
+        p=self.ob.progress(self.window,60,T+677,T+677)
+        self.assertEqual(p["scalp_entries"][0]["exited"],T+360)
+        self.assertIsNone(p["scalp_entries"][1]["exited"])
+        self.assertNotIn("side",str(p))
+        f=Mock();f.final.return_value="yes"
+        self.ob.settle(f,T+901)
+        self.assertEqual(self.ob.report(T+900+DELAY)["scalp"]["closed"],0)
+        r=self.ob.report(T+901+DELAY)["scalp"]
+        self.assertEqual((r["eligible"],r["closed"],r["wins"],r["missing"]),(2,1,1,1))
+        self.assertGreater(r["net"],0)

@@ -264,6 +264,8 @@ def run(asset,path):
                         observer.observe(window,target,at,feeds,time.time())
                         if observer.paper_checkpoint(window,target,at,book,bt,time.time()):
                             print("SOL virtual checkpoint recorded",flush=True)
+                        if observer.scalp_step(window,target,at,book,bt,time.time()):
+                            print("SOL virtual scalp exit recorded",flush=True)
                         coverage=observer.progress(window,target,at,time.time())
                     except Exception as exc:
                         if now>=next_log: print("SOL observer",type(exc).__name__,flush=True)
@@ -300,11 +302,14 @@ def research_worker(path):
                     aggregate=observer.report(now)
                     count=db.execute("SELECT COUNT(*) FROM sol_minute_v1").fetchone()[0]
                     aggregate.update(samples_recorded=count, checked_at=now,
-                                     virtual_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_checkpoint_paper_v1").fetchone()[0])
+                                     virtual_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_checkpoint_paper_v1").fetchone()[0],
+                                     scalp_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_scalp_v1").fetchone()[0],
+                                     scalp_exits_recorded=db.execute("SELECT COUNT(exited) FROM sol_scalp_v1").fetchone()[0])
                     with LOCK:
                         SOL_RESEARCH=aggregate
                     print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],
-                          "virtual entries",aggregate["virtual_entries_recorded"],flush=True)
+                          "virtual entries",aggregate["virtual_entries_recorded"],"scalp entries",aggregate["scalp_entries_recorded"],
+                          "scalp exits",aggregate["scalp_exits_recorded"],flush=True)
                     p=aggregate["paired"]
                     if p["rounds"]>=10:
                         print("SOL observer delayed aggregate paired",p["rounds"],
