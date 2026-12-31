@@ -448,3 +448,6 @@ body.split-view #paperAlertPanel .sub{font-size:.68rem}
 .sol-minute.captured{color:#98e9d0;background:#17362e;border-color:#306a57}
 .sol-minute.missed{background:#26313c}
 .sol-minute.pending{opacity:.65}
+
+.split-card-spot{display:block;font-size:.78rem;font-variant-numeric:tabular-nums;margin:3px 0;color:var(--sub)}
+.favorite-board .split-card-spot{font-size:.88rem}

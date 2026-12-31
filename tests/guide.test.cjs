@@ -545,12 +545,12 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String,names);
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
  assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
- assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/Recent SOL paper trades/);assert.match(text,/Round samples 3 \/ 15/);assert.match(text,/Current SOL spot estimate/);assert.match(text,/Early · UP · WON/);assert.match(text,/\+\$0.47/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
+ assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/Recent SOL paper trades/);assert.match(text,/Round samples 3 \/ 15/);assert.match(text,/Current SOL spot estimate/);assert.match(text,/BTC spot \$49,110\.00/);assert.match(text,/ETH spot \$1,501\.00000/);assert.match(text,/SOL spot \$60\.00000/);assert.match(text,/Early · UP · WON/);assert.match(text,/\+\$0.47/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
  assert.equal(boxes.splitBoard.children.length,5);assert.match(text,/Solana minute study/);
  assert.equal(boxes.splitBoard.children[3].tag,'section');assert.match(JSON.stringify(boxes.splitBoard.children[3]),/Solana minute study/);assert.equal(boxes.splitBoard.children[4].tag,'details');assert.equal(boxes.splitBoard.children[4].open,false);
  const original=boxes.splitBoard.children[0];render(d,now+1,true,'');assert.equal(clockNodes[0].textContent,'04:55 left');assert.equal(boxes.splitBoard.children[0],original);
  render(d,now+10,false,'Offline');text=JSON.stringify(boxes.splitBoard);
- assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00|04:56 left/);assert.match(text,/—:— left/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
+ assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00|04:56 left/);assert.match(text,/—:— left/);assert.match(text,/BTC spot —/);assert.match(text,/ETH spot —/);assert.match(text,/SOL spot —/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
 });
 
 
