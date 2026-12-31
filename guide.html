@@ -85,6 +85,68 @@
  </details>
  <p class="sub" id="paperAlertStatus" role="status">Checking alert settings…</p>
 </section>
+<details class="panel" id="solSpotMonitor" style="padding:14px;margin:8px 0">
+ <summary style="font-weight:700;color:#4be3b3">SOL · Spot market monitor</summary>
+ <p class="sub">Coinbase Exchange public SOL/USD spot prices. Read-only; not Polymarket contract prices or settlement data. Chart shows the last five minutes of observed prices.</p>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0">
+  <div><span class="sub">Latest spot price</span><div id="solSpotPrice" style="font-size:1.7rem;font-weight:800">—</div></div>
+  <div id="solSpotStatus" role="status" class="sub" style="text-align:right">Open to connect</div>
+ </div>
+ <canvas id="solSpotChart" width="640" height="210" style="display:block;width:100%;height:auto;background:#0a1218;border-radius:10px" aria-label="Observed SOL spot price history"></canvas>
+ <div id="solSpotMeta" class="sub" style="margin:8px 0">No samples yet.</div>
+ <p class="sub">No orders, betting directions or alerts. Closing this panel pauses the connection.</p>
+</details>
+<script>
+(() => {
+ const panel=document.getElementById('solSpotMonitor'), price=document.getElementById('solSpotPrice'), status=document.getElementById('solSpotStatus'), meta=document.getElementById('solSpotMeta'), canvas=document.getElementById('solSpotChart');
+ const ctx=canvas.getContext('2d'); const fmt=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4});
+ let ws=null,retry=null,heartbeat=null,attempt=0,points=[],lastTick=0,lastMessage=0;
+ function render(){
+  const now=Date.now();points=points.filter(p=>p.t>=now-300000);
+  const age=lastTick?Math.max(0,Math.round((now-lastTick)/1000)):null;
+  price.textContent=points.length?fmt.format(points[points.length-1].p):'—';
+  meta.textContent=points.length?points.length+' sampled observations · last trade '+age+'s ago · rolling 5-minute view':'No recent observations.';
+  if(ws&&ws.readyState===1)status.textContent=age===null?'Connected · awaiting price':age<=20?'Connected · fresh':'Connected · stale price';
+  if(!ctx)return;
+  const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.font='16px system-ui';ctx.fillStyle='#a0b1c0';
+  if(points.length<2){ctx.fillText('Waiting for price history…',20,40);return;}
+  let lo=Math.min(...points.map(p=>p.p)),hi=Math.max(...points.map(p=>p.p));const pad=Math.max((hi-lo)*.08,hi*.00002,0.000001);lo-=pad;hi+=pad;
+  const x=t=>20+(Math.max(0,Math.min(300000,t-(now-300000)))/300000)*(w-110), y=p=>20+(hi-p)/(hi-lo)*(h-55);
+  ctx.strokeStyle='#26323e';ctx.lineWidth=1;
+  for(let i=0;i<3;i++){const p=hi-(hi-lo)*i/2,yy=y(p);ctx.beginPath();ctx.moveTo(20,yy);ctx.lineTo(w-90,yy);ctx.stroke();ctx.fillText(fmt.format(p),w-84,yy+5);}
+  ctx.strokeStyle='#65cbd3';ctx.lineWidth=2;ctx.beginPath();points.forEach((p,i)=>{if(!i||p.t-points[i-1].t>20000)ctx.moveTo(x(p.t),y(p.p));else ctx.lineTo(x(p.t),y(p.p));});ctx.stroke();
+  ctx.fillText('5 min ago',20,h-8);ctx.fillText('Now',w-120,h-8);
+ }
+ function stop(){
+  if(retry!==null)clearTimeout(retry);retry=null;if(heartbeat!==null)clearInterval(heartbeat);heartbeat=null;
+  const old=ws;ws=null;if(old)try{old.close();}catch{}
+  points=[];lastTick=0;lastMessage=0;attempt=0;render();status.textContent='Paused';
+ }
+ function reconnect(){if(!panel.open||retry!==null)return;const wait=Math.min(30000,1000*2**Math.min(attempt++,5));status.textContent='Disconnected · retrying';retry=setTimeout(()=>{retry=null;connect();},wait);}
+ function connect(){
+  if(!panel.open||ws)return;status.textContent='Connecting…';lastMessage=Date.now();
+  let socket;try{socket=new WebSocket('wss://ws-feed.exchange.coinbase.com');}catch{reconnect();return;}ws=socket;
+  socket.onopen=()=>{if(ws!==socket)return;socket.send(JSON.stringify({type:'subscribe',product_ids:['SOL-USD'],channels:['ticker','heartbeat']}));};
+  socket.onmessage=event=>{
+   if(ws!==socket)return;
+   let d;try{d=JSON.parse(event.data);}catch{return;}
+   if(d.type==='error'){socket.close();return;}
+   if(d.type==='heartbeat'&&d.product_id==='SOL-USD'){lastMessage=Date.now();attempt=0;return;}
+   if(d.type!=='ticker'||d.product_id!=='SOL-USD'||typeof d.price!=='string')return;
+   const p=Number(d.price),t=Date.parse(d.time),now=Date.now();
+   if(!Number.isFinite(p)||p<=0||!Number.isFinite(t)||t>now+10000||t<now-300000||t<lastTick)return;
+   lastMessage=now;lastTick=t;attempt=0;
+   const last=points[points.length-1];if(last&&Math.floor(t/1000)===Math.floor(last.t/1000))points[points.length-1]={t,p};else points.push({t,p});
+   render();
+  };
+  socket.onerror=()=>{if(ws===socket)socket.close();};
+  socket.onclose=()=>{if(ws!==socket)return;ws=null;reconnect();};
+ }
+ panel.addEventListener('toggle',()=>{if(!panel.open){stop();return;}if(heartbeat===null)heartbeat=setInterval(()=>{if(ws&&Date.now()-lastMessage>30000)ws.close();render();},1000);connect();});
+ window.addEventListener('pagehide',stop);
+ window.addEventListener('pageshow',()=>{if(panel.open&&heartbeat===null){heartbeat=setInterval(()=>{if(ws&&Date.now()-lastMessage>30000)ws.close();render();},1000);connect();}});
+})();
+</script>
 <details class="panel" id="solFiveResearch" style="padding:12px;margin:8px 0">
  <summary style="font-weight:700;color:#4be3b3">SOL · Five-minute study</summary>
  <p class="sub">Historical paper replay only. No live signals or orders. Import settled five-minute SOL paper receipts at least 24 hours old. Use actual venue-specific costs and settlement outcomes; do not mix different venues.</p>
