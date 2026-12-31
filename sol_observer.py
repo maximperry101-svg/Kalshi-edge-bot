@@ -197,21 +197,23 @@ class Observer:
             WHERE market=? AND at<=? ORDER BY minute""",(market,at)).fetchall()
         slots=[p[0] for p in points]
         entries=self.db.execute("SELECT minute,entered FROM sol_checkpoint_paper_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
-        scalp=self.db.execute("""SELECT s.minute,s.entered,s.exited,p.side,p.fill,p.cost
+        scalp=self.db.execute("""SELECT s.minute,s.entered,s.exited,p.side,p.fill,p.cost,s.exit_fill
             FROM sol_scalp_v1 s JOIN sol_checkpoint_paper_v1 p ON p.market=s.market AND p.minute=s.minute
             WHERE s.market=? AND s.entered<=? ORDER BY s.minute""",(market,at)).fetchall()
-        adaptive=self.db.execute("""SELECT s.minute,s.entered,s.exited,s.deadline,p.side,p.fill,p.cost
+        adaptive=self.db.execute("""SELECT s.minute,s.entered,s.exited,s.deadline,p.side,p.fill,p.cost,s.exit_fill
             FROM sol_scalp_adaptive_v1 s JOIN sol_checkpoint_paper_v1 p ON p.market=s.market AND p.minute=s.minute
             WHERE s.market=? AND s.entered<=? ORDER BY s.minute""",(market,at)).fetchall()
-        def record(m,t,x,side,fill,cost,deadline):
+        def record(m,t,x,side,fill,cost,exit_fill,deadline):
             row=dict(minute=m,entered=t,exited=x)
-            if x is None and at<=deadline:
+            if x is not None and x<=at and exit_fill is not None:
+                row["receipt"]=dict(side=side,fill=fill/10000,cost=cost/10000,exit_fill=exit_fill/10000)
+            elif x is None and at<=deadline:
                 row["receipt"]=dict(side=side,fill=fill/10000,cost=cost/10000)
             return row
         return dict(market=market,closes=closes,at=at,slots=slots,last_at=points[-1][1] if points else None,
                     virtual_entries=[dict(minute=m,entered=t) for m,t in entries],
-                    scalp_entries=[record(m,t,x,side,fill,cost,t+75) for m,t,x,side,fill,cost in scalp],
-                    adaptive_entries=[dict(record(m,t,x,side,fill,cost,d),deadline=d) for m,t,x,d,side,fill,cost in adaptive])
+                    scalp_entries=[record(m,t,x,side,fill,cost,exit_fill,t+75) for m,t,x,side,fill,cost,exit_fill in scalp],
+                    adaptive_entries=[dict(record(m,t,x,side,fill,cost,exit_fill,d),deadline=d) for m,t,x,d,side,fill,cost,exit_fill in adaptive])
 
     def settle(self, feed, now):
         # One due lookup per cycle at most, with older delayed results rotated.
@@ -336,7 +338,7 @@ class Observer:
                     paired=paired[0],adaptive_net=paired[1]/10000,fixed_net=paired[2]/10000)
 
     def scalp_history(self, now, adaptive=False):
-        """Recent completed virtual receipts; financial details only after official finalization."""
+        """Recorded virtual fills immediately; evaluated outcome only after official finalization."""
         result=[]
         table="sol_scalp_adaptive_v1" if adaptive else "sol_scalp_v1"
         rows=self.db.execute(f"""SELECT s.minute,s.entered,s.exited,s.exit_fill,s.pnl,p.side,p.fill,p.cost,
@@ -346,7 +348,8 @@ class Observer:
             WHERE s.exited IS NOT NULL AND s.exited<=?
             ORDER BY s.exited DESC LIMIT 10""",(now,))
         for minute,entered,exited,exit_fill,pnl,side,fill,cost,closes,resolved,outcome in rows:
-            receipt=dict(minute=minute,entered=entered,exited=exited)
+            receipt=dict(minute=minute,entered=entered,exited=exited,
+                         receipt=dict(side=side,fill=fill/10000,exit_fill=exit_fill/10000,cost=cost/10000))
             if outcome in ("UP","DOWN") and resolved is not None and exited<=closes<=resolved<=now:
                 receipt["evaluated"]=dict(side=side,fill=fill/10000,exit_fill=exit_fill/10000,net=pnl/10000,
                                              cost=cost/10000,resolved=resolved,closes=closes)

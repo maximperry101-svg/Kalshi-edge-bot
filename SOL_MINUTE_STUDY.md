@@ -47,8 +47,8 @@ the research delay. This is not a proven scalping rule.
 
 The Scalper dashboard now leads with active simulated positions and a
 persistent history of actually recorded virtual exits. Entry/exit timestamps
-appear as soon as recorded; receipt direction, modeled prices and net P&L
-are released after official market finalization. Aggregate research metrics
+and recorded direction and modeled entry/exit fills appear as soon as recorded;
+net P&L and evaluated outcomes are released after official market finalization. Aggregate research metrics
 retain the 24-hour study delay.
 Observer metrics and the original breakout history remain expandable.
 
@@ -66,7 +66,7 @@ paper exit (at most five minutes and before market expiry). If no qualifying
 exit quote is observed, it stays unscored. Matching the same entries allows
 comparisons without assuming the best hindsight exit was achievable. Active
 paper-position metadata for the control and adaptive simulations are distinct;
-full receipts are after official settlement and research comparisons after
+evaluated outcomes are after official settlement and research comparisons after
 the study delay. No account, order, or alert integration exists.
 
 The active scalp card displays the actually recorded simulated direction and
