@@ -76,6 +76,19 @@ const Live = (() => {
  function paperDollars(value,signed=false){
   return num(value)?(value<0?'−':signed&&value>0?'+':'')+'$'+Math.abs(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4}):'—';
  }
+ // Settlement-only normalized return for comparing differently priced paper fills.
+ // This is ratio arithmetic, not a share count, order price, or executable stake.
+ function paperPerDollar(q){
+  if(!q||!num(q.net)||!num(q.cost)||q.cost<=0||q.cost>=1)return null;
+  const v=q.net/q.cost;
+  return num(v)?v:null;
+ }
+ function paperDollarLabel(q){
+  const v=paperPerDollar(q);
+  if(v===null)return null;
+  if(v!==0&&Math.abs(v)<.005)return (v>0?'+':'−')+'<1¢';
+  return sign(v)+cash(v);
+ }
  function paperCashflows(q,closed){
   const paid=num(q.price)&&num(q.entry_fee)?q.price+q.entry_fee:null;
   const received=closed&&num(q.exit_price)&&num(q.exit_fee)?q.exit_price-q.exit_fee:null;
@@ -521,7 +534,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,roundCountdown,favoriteGroups,favoriteRecent,solRecent,solLive,scalpHistory,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperPerDollar,paperDollarLabel,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,roundCountdown,favoriteGroups,favoriteRecent,solRecent,solLive,scalpHistory,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1632,10 +1645,13 @@ if(typeof document!=='undefined') (()=>{
    line.append(title,el('small',q.variant+' · '+day+' · Entry '+et(q.entered,true)+' → Exit '+et(q.exited,true)+' ET','split-foot'));
    const fill=q.evaluated||q.receipt;
    if(fill)line.append(el('small','Bought '+cents(fill.fill)+' · Sold '+cents(fill.exitFill)+' · Cost '+Live.paperDollars(fill.cost),'split-foot'));
-   if(!q.evaluated)line.append(el('small','Recorded exit; result pending official settlement.','split-foot'));
+   if(q.evaluated){
+    const per=Live.paperDollarLabel(q.evaluated);
+    if(per!==null)line.append(el('small','Per $1 paper cost: '+per,'split-foot '+color(q.evaluated.net)));
+   }else line.append(el('small','Recorded exit; result pending official settlement.','split-foot'));
    scalpReceipts.append(line);
   }
-  scalpReceipts.append(el('small','Virtual fills with modeled fees/slippage. Recorded fills shown immediately; evaluated results after settlement; research totals after 24 hours.','split-foot'));
+  scalpReceipts.append(el('small','Virtual fills with modeled fees/slippage. Per $1 is a normalized historical return, not an actual $1 trade. Fixed and adaptive tests share entries. Evaluated results after settlement; research totals after 24 hours.','split-foot'));
   section.append(scalpReceipts);
   const research=favoriteDropdown(full?'sol-observer-full':'sol-observer-split','SOL minute research · expand');
   research.append(card);section.append(research);
