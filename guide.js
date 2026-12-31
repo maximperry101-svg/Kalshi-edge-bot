@@ -370,7 +370,8 @@ const Live = (() => {
       ||x.line_matches>x.above+x.below||x.moved+x.flat>x.observed||x.movement_matches>x.moved)return null;
    minutes.push({minute:m,observed:x.observed,lineN:x.above+x.below,lineMatches:x.line_matches,moved:x.moved,movementMatches:x.movement_matches});
   }
-  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes};
+  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,
+   samples:count(r.samples_recorded)?r.samples_recorded:null,online:num(r.checked_at)&&now-r.checked_at>=-2&&now-r.checked_at<=150};
  }
  function archivedResults(d,now){
   const a=d?.mode==='paper'?d.historical_breakout:null;
@@ -1378,17 +1379,28 @@ if(typeof document!=='undefined') (()=>{
   }
  }
  function renderSolStudy(host,d,now,full){
-  const panel=favoriteDropdown(full?'sol-study-full':'sol-study-split','Solana minute study · research only');
+  const section=el('section','','split-group');
+  section.append(el('h2','Solana · SOL','split-group-head'));
+  const card=el('article','','split-card sol-research-card');
   const s=Live.solStudy(d,now);
+  card.append(el('strong','Solana minute study','split-card-title'),
+   el('small','Research observer · no paper or real orders','split-foot'));
+  const status=el('div','','split-decision');
+  status.append(el('b',s?.online?'OBSERVING':'Checking observer'),
+   el('small',s?.online?'Recording fixed minute observations':'Waiting for a verified worker heartbeat','split-foot'));
+  card.append(status);
+  const stats=el('div','','split-stats');
+  stats.append(el('b',s?.samples!==null&&s?.samples!==undefined?s.samples+' samples':'— samples'),
+   el('b',s?s.rounds+' settled':'— settled'));
+  card.append(stats,el('small','Official results are released 24 hours after settlement.','split-foot'));
+  const p=s?.paired;
+  card.append(el('small',p?.rounds?'Minute 5 / 10 historical match: '+pc(p.five/p.rounds)+' / '+pc(p.ten/p.rounds)+' · '+p.rounds+' paired rounds':'Minute 5 / 10: collecting research','split-foot'));
+  const panel=favoriteDropdown(full?'sol-study-full':'sol-study-split','Detailed minute research');
   const note=text=>panel.append(el('small',text,'split-foot'));
   const stat=(label,value)=>{const line=el('div','','split-round-head');line.append(el('small',label,'split-foot'),el('b',value));panel.append(line);};
-  note('Fixed minute observations, including rounds with no paper trades. Aggregate results appear 24 hours after official settlement; no real orders.');
-  if(!s||!s.rounds)note(s?'Collecting observations · first eligible results after 24 hours':'Awaiting the SOL research worker');
+  note('Fixed minute observations, including rounds with no paper trades. Research only.');
+  if(!s||!s.rounds)note('Waiting for eligible settled results.');
   else{
-   stat('Official settled rounds',String(s.rounds));
-   const p=s.paired;
-   stat('Minute 5 vs. minute 10 (same rounds)',p.rounds?pc(p.five/p.rounds)+' / '+pc(p.ten/p.rounds):'No paired observations yet');
-   note(p.rounds+' paired rounds · matches to actual settlement, not returns');
    for(const x of s.minutes){
     const line=x.lineN?pc(x.lineMatches/x.lineN)+' ('+x.lineN+')':'No data';
     const move=x.moved?pc(x.movementMatches/x.moved)+' ('+x.moved+')':'No data';
@@ -1397,11 +1409,12 @@ if(typeof document!=='undefined') (()=>{
    }
    note('Counts in parentheses are actual observations. Missing/flat samples excluded from corresponding comparisons. Repeated minutes in the same round are not independent; accuracy alone does not establish profitability.');
   }
-  host.append(panel);
+  card.append(panel);section.append(card);host.append(section);
  }
  function renderFavoriteGroups(host,d,now,err,full=false){
   const live=Live.splitRounds(d,now,err);
   renderPaperGroups(host,Live.favoriteGroups(d,true),live,full,d,now);
+  renderSolStudy(host,d,now,full);
   const other=favoriteDropdown(full?'other-full':'other-split','Other paper traders · expand');
   renderPaperGroups(other,Live.favoriteGroups(d,false),live,full,d,now);
   const scored=d?.mode==='paper'?(d.styles||d.period):null;
@@ -1412,7 +1425,6 @@ if(typeof document!=='undefined') (()=>{
   }
   other.append(el('small','All paper research and history remain in their original tabs.','split-foot'));
   host.append(other);
-  renderSolStudy(host,d,now,full);
  }
  function splitDashboard(d,now,ok,err){
   const m=Live.splitResults(d),archive=Live.archivedResults(d,now),live=Live.splitRounds(d,now,err),host=$('splitBoard');

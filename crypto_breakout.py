@@ -291,9 +291,10 @@ def research_worker(path):
                     now=time.time()
                     observer.settle(feed,now)
                     aggregate=observer.report(now)
+                    count=db.execute("SELECT COUNT(*) FROM sol_minute_v1").fetchone()[0]
+                    aggregate.update(samples_recorded=count, checked_at=now)
                     with LOCK:
                         SOL_RESEARCH=aggregate
-                    count=db.execute("SELECT COUNT(*) FROM sol_minute_v1").fetchone()[0]
                     print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],flush=True)
                     time.sleep(60)
         except Exception as exc:
