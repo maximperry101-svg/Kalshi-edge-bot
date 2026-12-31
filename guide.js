@@ -358,12 +358,13 @@ const Live = (() => {
  }
  function archivedResults(d,now){
   const a=d?.mode==='paper'?d.historical_breakout:null;
-  const valid=a?.version==='historical-breakout-v1'&&num(now)&&num(a.latest_settlement)&&a.latest_settlement<=now-86400;
+  const valid=a?.version==='historical-breakout-v1'&&num(now)&&num(a.latest_settlement)&&a.latest_settlement>0&&a.latest_settlement<=now-86400;
   return [['BNB','BNB'],['DOGE','Dogecoin'],['HYPE','Hyperliquid'],['NEAR','NEAR'],['XRP','XRP'],['ZEC','Zcash']].map(([asset,name])=>({
    asset,name,lanes:['early','late'].map(l=>{
     const r=valid?a.assets?.[asset]?.[l]:null;
-    const good=Number.isInteger(r?.markets)&&r.markets>0&&Number.isInteger(r.closed)&&r.closed>=0&&r.closed<=r.markets&&Number.isInteger(r.wins)&&r.wins>=0&&r.wins<=r.closed&&num(r.pnl);
-    return {label:l==='early'?'Early':'Late',score:good?laneScore(r):null,markets:good?r.markets:null};
+    const good=Number.isSafeInteger(r?.markets)&&r.markets>=0&&['closed','wins','losses','flat'].every(k=>Number.isSafeInteger(r[k])&&r[k]>=0)&&r.closed<=r.markets&&r.closed===r.wins+r.losses+r.flat&&num(r.pnl)&&r.pnl<=r.wins&&r.pnl>=-r.losses&&(r.closed!==0||r.pnl===0);
+    const status=!valid||!r?'No verified archive':!good?'Invalid archive record':r.markets===0?'No archived markets':r.closed===0?'No modeled fills':r.closed<50?'Small sample · not conclusive':'Historical simulation only';
+    return {label:l==='early'?'Early':'Late',score:good?laneScore(r):null,markets:good?r.markets:null,status};
    })
   }));
  }
@@ -1397,8 +1398,8 @@ if(typeof document!=='undefined') (()=>{
     if(s&&s.closed){
      const stats=el('div','','split-stats');
      stats.append(el('b',pc(s.rate)+' wins'),el('b',Live.compactMoney(s.pnl,true),color(s.pnl)));
-     card.append(stats,el('small',s.closed+' closed / '+l.markets+' archived markets','split-foot'));
-    }else card.append(el('small',s?'No closed trades · '+l.markets+' markets':'Archive needed','split-foot'));
+     card.append(stats,el('small',s.closed+' closed / '+l.markets+' archived markets','split-foot'),el('small',l.status,'split-foot'));
+    }else card.append(el('small',l.status+(s&&l.markets?' · '+l.markets+' markets':''),'split-foot'));
     pair.append(card);
    }
    section.append(pair);history.append(section);
