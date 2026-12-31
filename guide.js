@@ -1417,6 +1417,10 @@ if(typeof document!=='undefined') (()=>{
    }
   }
  }
+ function cardSpot(asset,round){
+  const value=round?.fresh&&num(round.spot)&&round.spot>0?cash(round.spot,asset==='BTC'?2:5):'—';
+  return el('b',asset+' spot '+value,'split-card-spot');
+ }
  function renderPaperGroups(host,groups,live,full,d,now){
   for(const group of groups){
    const section=el('section','','split-group');
@@ -1447,7 +1451,7 @@ if(typeof document!=='undefined') (()=>{
    for(const l of group.lanes) {
     const i=l.index;
     const card=el('article','','split-card'),s=l.score;
-    card.append(el('strong',l.label+' Breakout','split-card-title'));
+    card.append(el('strong',l.label+' Breakout','split-card-title'),cardSpot(group.asset,round));
     if(s&&s.closed){
      const stats=el('div','','split-stats');
      stats.append(el('b',pc(s.rate)+' wins'),el('b',Live.compactMoney(s.pnl,true),num(s.pnl)?color(s.pnl):''));
@@ -1566,7 +1570,7 @@ if(typeof document!=='undefined') (()=>{
   card.append(panel);
   const scalper=el('article','','split-card sol-receipts-card');
   const scalpHead=el('div','','split-round-head');
-  scalpHead.append(el('strong','SOL Scalper · paper experiment','split-card-title'),roundClock('SOL',live?.SOL,now));scalper.append(scalpHead);
+  scalpHead.append(el('strong','SOL Scalper · paper experiment','split-card-title'),roundClock('SOL',live?.SOL,now));scalper.append(scalpHead,cardSpot('SOL',live?.SOL));
   scalper.append(el('small','Fixed short-hold simulations · no real orders or signals','split-foot'));
   const sc=s?.scalp;
   const totals=el('div','','split-stats');
