@@ -536,6 +536,7 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  const {d,now}=splitPacket();
  d.crypto_breakout.SOL.lanes.early.recent=[{asset:'SOL',lane:'early',market:'KXSOL15M-PREV',side:'UP',observed:600,closes:900,ask:5000,fill:5100,entry_fee:200,cost:5300,net:.47,outcome:'UP',resolved:906}];
  const a=d.crypto_breakout.SOL;a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601};
+ d.sol_research={scalp_history:[{minute:5,entered:400,exited:460,evaluated:{side:'UP',fill:.68,exit_fill:.75,cost:.6953,net:.0415,resolved:906,closes:900}},{minute:5,entered:1301,exited:1361,receipt:{side:'UP',fill:.53,exit_fill:.61,cost:.55}}]};
  const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
  const code=source.slice(source.indexOf(' function favoriteDropdown('),source.indexOf(' function toggleSplit('));
  const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},addEventListener(){}});
@@ -544,7 +545,7 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  const render=new Function('Live','el','$','state','document','num','pc','color','cash','cents','dir','put','et','names',code+';return splitDashboard;')
  (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String,names);
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
- assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
+ assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);assert.match(text,/Per \$1 paper cost: \+\$0\.06/);assert.equal(text.match(/Per \$1 paper cost:/g).length,1);assert.match(text,/Result pending/);
  assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/Recent SOL paper trades/);assert.match(text,/Round samples 3 \/ 15/);assert.match(text,/Current SOL spot estimate/);assert.match(text,/BTC spot \$49,110\.00/);assert.match(text,/ETH spot \$1,501\.00000/);assert.match(text,/SOL spot \$60\.00000/);assert.match(text,/Early · UP · WON/);assert.match(text,/\+\$0.47/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
  assert.equal(boxes.splitBoard.children.length,5);assert.match(text,/Solana minute study/);
  assert.equal(boxes.splitBoard.children[3].tag,'section');assert.match(JSON.stringify(boxes.splitBoard.children[3]),/Solana minute study/);assert.equal(boxes.splitBoard.children[4].tag,'details');assert.equal(boxes.splitBoard.children[4].open,false);
@@ -705,4 +706,13 @@ test('active paper fill is shown only from a validated recorded receipt',()=>{
  assert.equal(read(now+10),null);
  a.research_coverage.scalp_entries[0].receipt.cost=.1;
  assert.equal(read().coverage.scalp[0].receipt,undefined);
+});
+
+test('historical $1 normalized paper returns are signed, rounded and never inferred from an open receipt',()=>{
+ assert.equal(Live.paperDollarLabel({net:.0415,cost:.6953}),'+$0.06');
+ assert.equal(Live.paperDollarLabel({net:-.0797,cost:.8685}),'−$0.09');
+ assert.equal(Live.paperDollarLabel({net:.0001,cost:.5}),'+<1¢');
+ assert.equal(Live.paperDollarLabel({net:0,cost:.5}),'$0.00');
+ assert.equal(Live.paperDollarLabel({cost:.5}),null);
+ assert.equal(Live.paperDollarLabel({net:.4,cost:0}),null);
 });
