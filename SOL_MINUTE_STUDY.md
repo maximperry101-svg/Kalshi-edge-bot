@@ -48,7 +48,8 @@ the research delay. This is not a proven scalping rule.
 The Scalper dashboard now leads with active simulated positions and a
 persistent history of actually recorded virtual exits. Entry/exit timestamps
 appear as soon as recorded; receipt direction, modeled prices and net P&L
-are only released after official settlement plus the 24-hour study delay.
+are released after official market finalization. Aggregate research metrics
+retain the 24-hour study delay.
 Observer metrics and the original breakout history remain expandable.
 
 When the first checkpoint observation has no valid book, the virtual entry

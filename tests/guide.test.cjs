@@ -662,14 +662,14 @@ test('SOL scalp live status uses actual recorded open and exit timestamps only',
  assert.equal(Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage.scalp,null);
 });
 
-test('SOL scalp history deduplicates real closed metadata, reveals only evaluated old receipts',()=>{
+test('SOL scalp history deduplicates real closed metadata, reveals only officially settled receipts',()=>{
  const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
- const row={minute:5,entered:1301,exited:1361,evaluated:{side:'UP',fill:.5,exit_fill:.6,net:.08,cost:.51,resolved:now}};
+ const row={minute:5,entered:1301,exited:1361,evaluated:{side:'UP',fill:.5,exit_fill:.6,net:.08,cost:.51,resolved:1901,closes:1900}};
  d.sol_research={scalp_history:[row]};
  a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601,
   virtual_entries:[{minute:5,entered:1301},{minute:10,entered:1601}],scalp_entries:[{minute:5,entered:1301,exited:1361},{minute:10,entered:1601,exited:null}]};
  const live=Live.solLive(d,now,Live.splitRounds(d,now,'').SOL);
  const h=Live.scalpHistory(d,now,live);assert.equal(h.length,1);assert.equal(h[0].evaluated,null);
- const historical=Live.scalpHistory(d,now+86400,null);assert.equal(historical[0].evaluated.side,'UP');
+ const historical=Live.scalpHistory(d,1901,null);assert.equal(historical[0].evaluated.side,'UP');
  assert.equal(Live.scalpHistory({...d,mode:'live'},now,null).length,0);
 });
