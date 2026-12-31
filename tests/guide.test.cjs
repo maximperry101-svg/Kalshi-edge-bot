@@ -534,6 +534,7 @@ test('compact paper view clears stale, future, cross-market and invalid records 
 });
 test('compact paper card DOM preserves totals, shows distinct paper entries and removes stale conditions',()=>{
  const {d,now}=splitPacket();
+ d.crypto_breakout.SOL.lanes.early.recent=[{asset:'SOL',lane:'early',market:'KXSOL15M-PREV',side:'UP',observed:600,closes:900,ask:5000,fill:5100,entry_fee:200,cost:5300,net:.47,outcome:'UP',resolved:906}];
  const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
  const code=source.slice(source.indexOf(' function favoriteDropdown('),source.indexOf(' function toggleSplit('));
  const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},addEventListener(){}});
@@ -543,7 +544,7 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String,names);
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
  assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
- assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
+ assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/Recent SOL paper trades/);assert.match(text,/Early · UP · WON/);assert.match(text,/\+\$0.47/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
  assert.equal(boxes.splitBoard.children.length,5);assert.match(text,/Solana minute study/);
  assert.equal(boxes.splitBoard.children[3].tag,'section');assert.match(JSON.stringify(boxes.splitBoard.children[3]),/Solana minute study/);assert.equal(boxes.splitBoard.children[4].tag,'details');assert.equal(boxes.splitBoard.children[4].open,false);
  const original=boxes.splitBoard.children[0];render(d,now+1,true,'');assert.equal(clockNodes[0].textContent,'04:55 left');assert.equal(boxes.splitBoard.children[0],original);
@@ -603,4 +604,12 @@ test('round count tracks exact live expiry and never invents a new market',()=>{
  assert.equal(Live.roundCountdown(Live.splitRounds(d,now+10,'').ETH,now+10),'—:—');
  assert.equal(Live.roundCountdown({fresh:true,end:now+901},now),'—:—');
  assert.equal(rounds.ETH.lanes[1].trade.paid,.55);
+});
+
+test('SOL recent history includes closed receipts from both lanes, excludes other assets and future rows',()=>{
+ const {d,now}=splitPacket(),r={asset:'SOL',lane:'early',market:'KXSOL15M-PREV',side:'UP',observed:600,closes:900,ask:5000,fill:5100,entry_fee:200,cost:5300,net:.47,outcome:'UP',resolved:906};
+ d.crypto_breakout.SOL.lanes.early.recent=[r,{...r,asset:'ETH'},{...r,market:'KXBTC15M-PREV'},{...r,resolved:now+1}];
+ d.crypto_breakout.SOL.lanes.late.recent=[{...r,lane:'late',side:'DOWN',net:-.53,resolved:910}];
+ const a=Live.solRecent(d,now);assert.deepEqual(a.map(q=>q.label),['Late','Early']);assert.deepEqual(a.map(q=>q.pnl),[-.53,.47]);
+ assert.deepEqual(Live.solRecent({...d,mode:'live'},now),[]);
 });
