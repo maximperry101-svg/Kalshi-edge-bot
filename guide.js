@@ -382,7 +382,20 @@ const Live = (() => {
       ||x.line_matches>x.above+x.below||x.moved+x.flat>x.observed||x.movement_matches>x.moved)return null;
    minutes.push({minute:m,observed:x.observed,lineN:x.above+x.below,lineMatches:x.line_matches,moved:x.moved,movementMatches:x.movement_matches});
   }
-  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,
+  const v=r.validation,keys=['both','five_only','ten_only','neither','majority','movement_rounds','movement_five','movement_ten'];
+  let validation=null;
+  if(v&&keys.every(k=>count(v[k]))&&v.both+v.five_only+v.ten_only+v.neither===p.rounds
+     &&v.both+v.five_only===p.five_matches&&v.both+v.ten_only===p.ten_matches
+     &&v.majority<=p.rounds&&v.majority>=Math.ceil(p.rounds/2)&&v.movement_rounds<=p.rounds
+     &&v.movement_five<=v.movement_rounds&&v.movement_ten<=v.movement_rounds
+     &&Array.isArray(v.days)&&v.days.length<=7&&v.days.every((x,i)=>count(x?.day)&&count(x.rounds)&&x.rounds>=10
+       &&x.rounds<=p.rounds&&count(x.five_matches)&&count(x.ten_matches)&&x.five_matches<=x.rounds&&x.ten_matches<=x.rounds
+       &&x.day*86400<=now-86400&&(i===0||x.day<v.days[i-1].day))
+     &&v.days.reduce((n,x)=>n+x.rounds,0)<=p.rounds){
+   validation=Object.fromEntries(keys.map(k=>[k,v[k]]));
+   validation.days=v.days.map(x=>({day:x.day,rounds:x.rounds,five_matches:x.five_matches,ten_matches:x.ten_matches}));
+  }
+  return {rounds:r.settled_rounds,paired:{rounds:p.rounds,five:p.five_matches,ten:p.ten_matches},minutes,validation,
    samples:count(r.samples_recorded)?r.samples_recorded:null,online:num(r.checked_at)&&now-r.checked_at>=-2&&now-r.checked_at<=150};
  }
  function archivedResults(d,now){
@@ -1429,6 +1442,26 @@ if(typeof document!=='undefined') (()=>{
   const note=text=>panel.append(el('small',text,'split-foot'));
   const stat=(label,value)=>{const line=el('div','','split-round-head');line.append(el('small',label,'split-foot'),el('b',value));panel.append(line);};
   note('Fixed minute observations, including rounds with no paper trades. Research only.');
+  if(s?.validation&&s.paired.rounds){
+   const v=s.validation,n=s.paired.rounds;
+   panel.append(el('b','Matched opening-window checks','split-card-title'));
+   stat('Both minutes matched settlement',v.both+' / '+n);
+   stat('Minute 5 matched; minute 10 did not',v.five_only+' / '+n);
+   stat('Minute 10 matched; minute 5 did not',v.ten_only+' / '+n);
+   stat('Neither minute matched settlement',v.neither+' / '+n);
+   stat('Changed sides between checkpoints',String(v.five_only+v.ten_only));
+   stat('Most common settled outcome',pc(v.majority/n));
+   note('A descriptive baseline for outcome imbalance, not a forecast.');
+   stat('Paired opening-movement matches, 5 / 10',v.movement_rounds?pc(v.movement_five/v.movement_rounds)+' / '+pc(v.movement_ten/v.movement_rounds):'No matched data');
+   note(v.movement_rounds+' rounds with non-flat movement and a valid opening sample.');
+   panel.append(el('b','Daily checks (UTC)','split-card-title'));
+   if(!v.days.length)note('Waiting for at least 10 paired observations on a day.');
+   for(const x of v.days){
+    const day=new Date(x.day*86400000).toISOString().slice(0,10);
+    stat(day+' · '+x.rounds+' rounds',pc(x.five_matches/x.rounds)+' / '+pc(x.ten_matches/x.rounds));
+   }
+   note('Daily percentages compare minute 5 and 10. Aggregates are descriptive and do not measure returns.');
+  }
   if(!s||!s.rounds)note('Waiting for eligible settled results.');
   else{
    for(const x of s.minutes){
