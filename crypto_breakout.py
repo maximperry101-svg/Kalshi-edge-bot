@@ -222,7 +222,7 @@ def snapshots(now):
         if s.get("at") is None or not 0<=now-s["at"]<=8 or now>=s["end"]:
             def stale(row):
                 return dict(row,mark=None) if row else None
-            data[asset]=dict(s,market=None,at=None,spot=None,target=None,yes_bid=None,no_bid=None,breakout_preview=None,
+            data[asset]=dict(s,market=None,at=None,spot=None,target=None,yes_bid=None,no_bid=None,breakout_preview=None,research_coverage=None,
                 lanes={k:dict(v,state="Waiting for fresh data",current=None,
                   latest=stale(v["latest"]),pending=[stale(r) for r in v["pending"]]) for k,v in s["lanes"].items()})
     return data
@@ -258,13 +258,16 @@ def run(asset,path):
                     next_candle=now+15
                 window,target,at,feeds,book,bt=feed.sample()
                 pair.step(window,target,at,feeds,book,bt,bars,time.time())
+                coverage=None
                 if observer is not None:
                     try:
                         observer.observe(window,target,at,feeds,time.time())
+                        coverage=observer.progress(window,target,at,time.time())
                     except Exception as exc:
                         if now>=next_log: print("SOL observer",type(exc).__name__,flush=True)
                 report=pair.report(window[0],book if bt is not None and 0<=time.time()-bt<=4 else None,
                                    at,statistics.median(feeds.values()),target,window[2],len(feeds),bars)
+                if asset=="SOL": report["research_coverage"]=coverage
             except Exception as exc:
                 pair.interrupt("Checking market data")
                 report=pair.report()
@@ -275,6 +278,8 @@ def run(asset,path):
             if now>=next_log:
                 print("CRYPTO",asset,report["market"],"feeds",report["feeds"],
                       [(k,v["state"],v["closed"]) for k,v in report["lanes"].items()],flush=True)
+                if asset=="SOL" and report.get("research_coverage") is not None:
+                    print("SOL live coverage samples",len(report["research_coverage"]["slots"]),flush=True)
                 next_log=now+30
             # Offset workers and retain existing rate-limit backoff shared across all feeds.
             time.sleep(max(.4,3.4-(time.monotonic()-start)))

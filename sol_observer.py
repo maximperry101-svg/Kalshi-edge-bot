@@ -47,6 +47,21 @@ class Observer:
                 return
             self.db.execute("INSERT OR IGNORE INTO sol_minute_v1 VALUES(?,?,?,?)",(market,minute,at,spot))
 
+    def progress(self, window, target, at, now):
+        """Current-round collection metadata only. No sample prices or forecasts."""
+        market, opened, closes=window
+        if (not isinstance(market,str) or not market.startswith("KXSOL15M-") or
+            not all(finite(x) for x in (opened,closes,target,at,now)) or
+            closes-opened!=900 or target<=0 or not opened<=at<closes or not 0<=now-at<=3):
+            return None
+        row=self.db.execute("SELECT opened,closes,target,outcome FROM sol_observed_round_v1 WHERE market=?",(market,)).fetchone()
+        if row is not None and (tuple(row[:3])!=(opened,closes,target) or row[3] is not None):
+            return None
+        points=self.db.execute("""SELECT minute,at FROM sol_minute_v1
+            WHERE market=? AND at<=? ORDER BY minute""",(market,at)).fetchall()
+        slots=[p[0] for p in points]
+        return dict(market=market,closes=closes,at=at,slots=slots,last_at=points[-1][1] if points else None)
+
     def settle(self, feed, now):
         # One due lookup per cycle at most, with older delayed results rotated.
         due=self.db.execute("""SELECT market FROM sol_observed_round_v1
