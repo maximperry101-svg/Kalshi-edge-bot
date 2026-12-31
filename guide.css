@@ -365,7 +365,7 @@ body.tight #activeRounds .breakout-card{padding:9px}
 #compact{width:auto;min-width:44px;padding:3px 6px;display:flex;flex-direction:column;justify-content:center;gap:0;font-size:.64rem;line-height:1.1}
 #compact svg{width:17px;height:17px}
 body.tight #compact{width:auto;min-width:44px}
-body.split-view .primary-nav,body.split-view footer,body.split-view #notes,body.split-view #paperAlertPanel{display:none!important}
+body.split-view .primary-nav,body.split-view footer,body.split-view #notes{display:none!important}
 body.split-view .shell{width:min(100% - 12px,800px)}
 body.split-view .top{height:36px;gap:7px}
 body.split-view .brand{font-size:.95rem;gap:4px}
@@ -427,3 +427,7 @@ body.split-view #compactLabel{font-weight:700;font-size:.74rem}
 .favorite-dropdown .split-group{margin-top:5px}
 .favorite-dropdown>.split-round-head{padding:6px 0;font-size:.76rem}
 .favorite-detail-button{margin-top:5px;font-size:.72rem;padding:6px;white-space:normal}
+
+body.split-view #paperAlertPanel{font-size:.78rem}
+body.split-view #paperAlertPanel details summary{font-size:.77rem}
+body.split-view #paperAlertPanel .sub{font-size:.68rem}
