@@ -431,3 +431,8 @@ body.split-view #compactLabel{font-weight:700;font-size:.74rem}
 body.split-view #paperAlertPanel{font-size:.78rem}
 body.split-view #paperAlertPanel details summary{font-size:.77rem}
 body.split-view #paperAlertPanel .sub{font-size:.68rem}
+
+/* Neutral round clock, independent of the paper strategy or direction. */
+.round-clock-wrap{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;justify-content:flex-end}
+.round-countdown{font-size:.82rem;font-variant-numeric:tabular-nums;line-height:1.25;color:var(--sub);white-space:nowrap}
+.favorite-board .round-countdown{font-size:.94rem}

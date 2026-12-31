@@ -516,7 +516,7 @@ test('compact paper view derives six independent status cards from the original 
  const {d,now}=splitPacket(),r=Live.splitRounds(d,now,'');
  assert.deepEqual(Object.keys(r),['BTC','ETH','SOL']);
  assert.equal(r.BTC.preview.up,49120);assert.equal(r.BTC.lanes[0].trade.side,'UP');
- assert.equal(r.BTC.lanes[0].trade.price,.53);assert.equal(r.BTC.lanes[1].trade,null);
+ assert.equal(r.BTC.lanes[0].trade.price,.53);assert.equal(r.BTC.lanes[0].trade.paid,null);assert.equal(r.BTC.lanes[1].trade,null);
  assert.equal(r.BTC.lanes[1].status,'Confirming DOWN');
  assert.equal(r.ETH.lanes[0].status,'Window ended · no paper entry');
  assert.equal(r.ETH.lanes[1].trade.side,'DOWN');assert.equal(r.SOL.lanes[1].trade.entered,1601);
@@ -537,17 +537,18 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
  const code=source.slice(source.indexOf(' function favoriteDropdown('),source.indexOf(' function toggleSplit('));
  const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},addEventListener(){}});
- const boxes={splitBoard:el('div'),archiveBoard:el('div')},state={checked:now,key:'',favoriteDetails:new Set()},document={body:{dataset:{}}};
+ const clockNodes=[{textContent:''}],boxes={splitBoard:el('div'),archiveBoard:el('div')},state={checked:now,key:'',favoriteDetails:new Set()},document={body:{dataset:{}},querySelectorAll:k=>k==='.round-clock-BTC'?clockNodes:[]};
  const {num,pc,color,cash,cents,dir,names}=Live;
  const render=new Function('Live','el','$','state','document','num','pc','color','cash','cents','dir','put','et','names',code+';return splitDashboard;')
  (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String,names);
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
  assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
- assert.match(text,/Fill 53¢/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
+ assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
  assert.equal(boxes.splitBoard.children.length,5);assert.match(text,/Solana minute study/);
  assert.equal(boxes.splitBoard.children[3].tag,'section');assert.match(JSON.stringify(boxes.splitBoard.children[3]),/Solana minute study/);assert.equal(boxes.splitBoard.children[4].tag,'details');assert.equal(boxes.splitBoard.children[4].open,false);
+ const original=boxes.splitBoard.children[0];render(d,now+1,true,'');assert.equal(clockNodes[0].textContent,'04:55 left');assert.equal(boxes.splitBoard.children[0],original);
  render(d,now+10,false,'Offline');text=JSON.stringify(boxes.splitBoard);
- assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
+ assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00|04:56 left/);assert.match(text,/—:— left/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
 });
 
 
@@ -592,4 +593,14 @@ test('Solana study shows only delayed, internally consistent aggregate results',
  assert.equal(Live.solStudy(d,now-1),null);
  assert.equal(Live.solStudy({...d,mode:'live'},now),null);
  assert.equal(Live.solStudy({...d,sol_research:{...r,paired:{...r.paired,ten_matches:2}}},now),null);
+});
+
+test('round count tracks exact live expiry and never invents a new market',()=>{
+ const {d,now}=splitPacket();const rounds=Live.splitRounds(d,now,'');
+ assert.equal(Live.roundCountdown(rounds.BTC,now),'04:56');
+ assert.equal(Live.roundCountdown(rounds.SOL,now+1),'04:55');
+ assert.equal(Live.roundCountdown(rounds.BTC,1900),'—:—');
+ assert.equal(Live.roundCountdown(Live.splitRounds(d,now+10,'').ETH,now+10),'—:—');
+ assert.equal(Live.roundCountdown({fresh:true,end:now+901},now),'—:—');
+ assert.equal(rounds.ETH.lanes[1].trade.paid,.55);
 });
