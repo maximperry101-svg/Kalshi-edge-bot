@@ -163,3 +163,31 @@ class SolObserverTests(unittest.TestCase):
         self.sample(600,59)
         self.assertFalse(self.ob.paper_checkpoint(self.window,60,T+611,book,T+611,T+611))
         self.assertEqual(self.ob.progress(self.window,60,T+612,T+612)["virtual_entries"][0]["entered"],T+306)
+
+    def test_adaptive_scap_uses_only_past_peak_and_real_quotes(self):
+        entry={"yes":(5200,5),"no":(4900,5)}
+        peak={"yes":(6500,5),"no":(3600,5)}
+        retreat={"yes":(6200,5),"no":(3900,5)}
+        self.sample(300,61)
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+300,entry,T+300,T+300))
+        self.assertEqual(self.ob.adaptive_step(self.window,60,T+320,peak,T+320,T+320),0)
+        self.assertEqual(self.ob.adaptive_step(self.window,60,T+350,retreat,T+350,T+350),0)
+        self.assertEqual(self.ob.adaptive_step(self.window,60,T+362,retreat,T+362,T+362),1)
+        self.assertEqual(self.ob.adaptive_step(self.window,60,T+363,peak,T+363,T+363),0)
+        p=self.ob.progress(self.window,60,T+364,T+364)["adaptive_entries"][0]
+        self.assertEqual(p["exited"],T+362)
+        self.assertNotIn("side",p)
+        self.assertEqual(self.ob.scalp_step(self.window,60,T+364,retreat,T+364,T+364),1)
+        f=Mock();f.final.return_value="yes";self.ob.settle(f,T+901)
+        self.assertEqual(self.ob.report(T+901)["adaptive"]["paired"],0)
+        r=self.ob.report(T+901+DELAY)["adaptive"]
+        self.assertEqual(r["paired"],1)
+        self.assertAlmostEqual(r["adaptive_net"],r["fixed_net"])
+
+    def test_adaptive_time_cap_before_contract_expiry(self):
+        book={"yes":(5200,5),"no":(4900,5)}
+        self.sample(600,59)
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+600,book,T+600,T+600))
+        self.assertEqual(self.ob.adaptive_step(self.window,60,T+884,book,T+884,T+884),0)
+        self.assertEqual(self.ob.adaptive_step(self.window,60,T+886,book,T+886,T+886),1)
+        self.assertEqual(self.ob.progress(self.window,60,T+887,T+887)["adaptive_entries"][0]["exited"],T+886)

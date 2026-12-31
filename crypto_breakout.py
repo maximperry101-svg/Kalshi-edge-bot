@@ -266,6 +266,8 @@ def run(asset,path):
                             print("SOL virtual checkpoint recorded",flush=True)
                         if observer.scalp_step(window,target,at,book,bt,time.time()):
                             print("SOL virtual scalp exit recorded",flush=True)
+                        if observer.adaptive_step(window,target,at,book,bt,time.time()):
+                            print("SOL adaptive virtual exit recorded",flush=True)
                         coverage=observer.progress(window,target,at,time.time())
                     except Exception as exc:
                         if now>=next_log: print("SOL observer",type(exc).__name__,flush=True)
@@ -304,13 +306,16 @@ def research_worker(path):
                     aggregate.update(samples_recorded=count, checked_at=now,
                                      virtual_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_checkpoint_paper_v1").fetchone()[0],
                                      scalp_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_scalp_v1").fetchone()[0],
-                                     scalp_exits_recorded=db.execute("SELECT COUNT(exited) FROM sol_scalp_v1").fetchone()[0])
+                                     scalp_exits_recorded=db.execute("SELECT COUNT(exited) FROM sol_scalp_v1").fetchone()[0],
+                                     adaptive_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_scalp_adaptive_v1").fetchone()[0],
+                                     adaptive_exits_recorded=db.execute("SELECT COUNT(exited) FROM sol_scalp_adaptive_v1").fetchone()[0])
                     with LOCK:
                         SOL_RESEARCH=aggregate
                     print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],
                           "virtual entries",aggregate["virtual_entries_recorded"],"scalp entries",aggregate["scalp_entries_recorded"],
                           "scalp exits",aggregate["scalp_exits_recorded"],
-                          "finalized scalp history",sum("evaluated" in r for r in aggregate["scalp_history"]),flush=True)
+                          "finalized scalp history",sum("evaluated" in r for r in aggregate["scalp_history"]),
+                          "adaptive entries",aggregate["adaptive_entries_recorded"],"adaptive exits",aggregate["adaptive_exits_recorded"],flush=True)
                     p=aggregate["paired"]
                     if p["rounds"]>=10:
                         print("SOL observer delayed aggregate paired",p["rounds"],
