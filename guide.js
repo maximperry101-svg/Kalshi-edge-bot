@@ -1895,6 +1895,33 @@ if(typeof document!=='undefined') (()=>{
   if(event.key===prefKey||event.key===null)restoreAlerts();
  });
  restoreAlerts();
+ // Independent non-trading device test; does not enable alerts or modify records.
+ async function testNotification(button,status){
+  button.disabled=true;
+  let timeout;
+  try{
+   if(!window.isSecureContext||api||!('Notification' in window)||!('serviceWorker' in navigator)){
+    status.textContent='Test unavailable here. Open Edge directly over HTTPS.';return;
+   }
+   const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+   if(permission!=='granted'){status.textContent='Notifications blocked by this device. Check its notification permission.';return;}
+   const ready=async()=>{await navigator.serviceWorker.register('/paper-alerts-sw.js');return navigator.serviceWorker.ready;};
+   const reg=await Promise.race([ready(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Not ready')),10000);})]);
+   await reg.showNotification('Edge · notification test',{body:'Device notification check. No trade or order.',tag:'edge-device-test',silent:false,renotify:true});
+   status.textContent='Test sent at '+et(timestamp(),true)+' ET. Check whether your phone displayed it or sounded.';
+  }catch{status.textContent='Test failed. Check notification permission and try again.';}
+  finally{clearTimeout(timeout);button.disabled=false;}
+ }
+ if(typeof document.createElement==='function'){
+  const panel=$('paperAlertPanel');
+  const button=document.createElement('button');button.type='button';button.className='view-btn';
+  button.textContent='Test notification';button.style.cssText='margin:4px 6px 4px 0;border:1px solid #4be3b3;color:#4be3b3;padding:10px 14px;border-radius:9px;font-weight:700';
+  const status=document.createElement('p');status.className='sub';status.setAttribute('role','status');
+  status.textContent='Notification diagnostics · v2 · test works independently of paper results alerts.';
+  button.onclick=()=>testNotification(button,status);
+  $('paperAlerts').insertAdjacentElement('afterend',button);
+  panel.append(status);
+ }
  function notifyResults(d,now){
   if(!canAlert()){
    if(alertWanted)stopAlerts('Off · check notification permission on this device.');
