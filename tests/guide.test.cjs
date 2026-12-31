@@ -662,16 +662,22 @@ test('SOL scalp live status uses actual recorded open and exit timestamps only',
  assert.equal(Live.solLive(d,now,Live.splitRounds(d,now,'').SOL).coverage.scalp,null);
 });
 
-test('SOL scalp history deduplicates real closed metadata, reveals only officially settled receipts',()=>{
+test('SOL scalp history deduplicates recorded closed fills while withholding the evaluated result until settlement',()=>{
  const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
- const row={minute:5,entered:1301,exited:1361,evaluated:{side:'UP',fill:.5,exit_fill:.6,net:.08,cost:.51,resolved:1901,closes:1900}};
+ const row={minute:5,entered:1301,exited:1361,receipt:{side:"UP",fill:.5,exit_fill:.6,cost:.51},evaluated:{side:'UP',fill:.5,exit_fill:.6,net:.08,cost:.51,resolved:1901,closes:1900}};
  d.sol_research={scalp_history:[row]};
  a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601,
   virtual_entries:[{minute:5,entered:1301},{minute:10,entered:1601}],scalp_entries:[{minute:5,entered:1301,exited:1361},{minute:10,entered:1601,exited:null}]};
  const live=Live.solLive(d,now,Live.splitRounds(d,now,'').SOL);
- const h=Live.scalpHistory(d,now,live);assert.equal(h.length,1);assert.equal(h[0].evaluated,null);
+ const h=Live.scalpHistory(d,now,live);assert.equal(h.length,1);assert.equal(h[0].evaluated,null);assert.deepEqual(h[0].receipt,{side:"UP",fill:.5,exitFill:.6,cost:.51});
  const historical=Live.scalpHistory(d,1901,null);assert.equal(historical[0].evaluated.side,'UP');
  assert.equal(Live.scalpHistory({...d,mode:'live'},now,null).length,0);
+ a.research_coverage.scalp_entries[0].receipt={side:'UP',fill:.5,exit_fill:.6,cost:.51};
+ d.sol_research={};
+ const current=()=>Live.scalpHistory(d,now,Live.solLive(d,now,Live.splitRounds(d,now,'').SOL));
+ assert.deepEqual(current()[0].receipt,{side:'UP',fill:.5,exitFill:.6,cost:.51});
+ a.research_coverage.scalp_entries[0].receipt.exit_fill=null;
+ assert.equal(current()[0].receipt,null);
 });
 
 test('adaptive SOL paper position status stays separate and history does not duplicate the control',()=>{

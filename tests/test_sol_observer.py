@@ -143,7 +143,13 @@ class SolObserverTests(unittest.TestCase):
         self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+300,book,T+300,T+300))
         self.assertEqual(self.ob.scalp_step(self.window,60,T+360,book,T+360,T+360),1)
         p=self.ob.report(T+361)["scalp_history"]
-        self.assertEqual(p,[dict(minute=5,entered=T+300,exited=T+360)])
+        self.assertEqual(len(p),1)
+        self.assertEqual((p[0]["minute"],p[0]["entered"],p[0]["exited"]),(5,T+300,T+360))
+        self.assertEqual(p[0]["receipt"]["side"],"UP")
+        self.assertEqual(p[0]["receipt"]["fill"],.53)
+        self.assertGreater(p[0]["receipt"]["exit_fill"],0)
+        self.assertNotIn("evaluated",p[0])
+        self.assertEqual(self.ob.progress(self.window,60,T+361,T+361)["scalp_entries"][0]["receipt"],p[0]["receipt"])
         f=Mock();f.final.return_value="yes"
         self.ob.settle(f,T+901)
         self.assertNotIn("evaluated",self.ob.report(T+900)["scalp_history"][0])

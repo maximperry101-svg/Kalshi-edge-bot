@@ -388,8 +388,9 @@ const Live = (() => {
    &&(i===0||e.minute>c.virtual_entries[i-1].minute))?c.virtual_entries.map(e=>({minute:e.minute,entered:e.entered})):null;
   function recordedFill(e,deadline){
    const r=e.receipt;
-   if(e.exited!==null||a.at>deadline||!r||!['UP','DOWN'].includes(r.side)||!num(r.fill)||!num(r.cost)||r.fill<=0||r.fill>=1||r.cost<r.fill||r.cost>=1)return {};
-   return {receipt:{side:r.side,fill:r.fill,cost:r.cost}};
+   if((e.exited===null&&a.at>deadline)||!r||!['UP','DOWN'].includes(r.side)||!num(r.fill)||!num(r.cost)||r.fill<=0||r.fill>=1||r.cost<r.fill||r.cost>=1)return {};
+   if(e.exited!==null&&(!num(r.exit_fill)||r.exit_fill<=0||r.exit_fill>=1))return {};
+   return {receipt:{side:r.side,fill:r.fill,cost:r.cost,...(e.exited!==null?{exit_fill:r.exit_fill}:{})}};
   }
   const scalp=Array.isArray(c.scalp_entries)&&c.scalp_entries.length<=2&&c.scalp_entries.every((e,i)=>
    entries?.some(x=>x.minute===e.minute&&x.entered===e.entered)
@@ -403,10 +404,13 @@ const Live = (() => {
   return market;
  }
  // Merge a just-closed current paper record with the persistent recent history.
- // Before official settlement only recorded timestamps are displayed.
+ // Recorded simulated fills remain visible; outcome waits for official settlement.
  function scalpHistory(d,now,feed){
   if(d?.mode!=='paper'||!num(now))return [];
   const seen=new Map();
+  const receipt=r=>r&&['UP','DOWN'].includes(r.side)&&[r.fill,r.exit_fill,r.cost].every(num)
+   &&r.fill>0&&r.fill<1&&r.exit_fill>0&&r.exit_fill<1&&r.cost>=r.fill&&r.cost<1
+   ?{side:r.side,fill:r.fill,exitFill:r.exit_fill,cost:r.cost}:null;
   for(const [variant,history,liveRows,maxHold] of [
    ['Fixed',d.sol_research?.scalp_history,feed?.coverage?.scalp,75],
    ['Adaptive',d.sol_research?.adaptive_history,feed?.coverage?.adaptive,300]]){
@@ -416,12 +420,13 @@ const Live = (() => {
     const evaluated=e&&['UP','DOWN'].includes(e.side)&&[e.fill,e.exit_fill,e.net,e.cost,e.resolved,e.closes].every(num)
      &&e.closes>=r.exited&&e.resolved>=e.closes&&e.resolved<=now&&e.fill>0&&e.fill<1&&e.exit_fill>0&&e.exit_fill<1
      &&e.cost>=e.fill&&e.cost<1&&e.net>=-1&&e.net<=1?{side:e.side,fill:e.fill,exitFill:e.exit_fill,net:e.net,cost:e.cost}:null;
-    seen.set(variant+':'+r.entered+':'+r.minute,{variant,minute:r.minute,entered:r.entered,exited:r.exited,evaluated});
+    seen.set(variant+':'+r.entered+':'+r.minute,{variant,minute:r.minute,entered:r.entered,exited:r.exited,evaluated,receipt:receipt(r.receipt)|| (evaluated?receipt(e):null)});
    }
    for(const r of liveRows||[]){
     if(!num(r.exited))continue;
     const k=variant+':'+r.entered+':'+r.minute;
-    if(!seen.has(k))seen.set(k,{variant,minute:r.minute,entered:r.entered,exited:r.exited,evaluated:null});
+    if(!seen.has(k))seen.set(k,{variant,minute:r.minute,entered:r.entered,exited:r.exited,evaluated:null,receipt:receipt(r.receipt)});
+    else if(!seen.get(k).receipt)seen.get(k).receipt=receipt(r.receipt);
    }
   }
   return [...seen.values()].sort((a,b)=>b.exited-a.exited).slice(0,10);
@@ -1607,7 +1612,7 @@ if(typeof document!=='undefined') (()=>{
    for(const x of open){
     progressScalp.append(el('b','PAPER '+(x.receipt?x.receipt.side+' · ':'')+'OPEN · '+x.label,x.receipt?dir(x.receipt.side):''),
      el('small','1 virtual contract · recorded '+et(x.entered,true)+' ET','split-foot'));
-    if(x.receipt)progressScalp.append(el('small','Recorded fill '+cents(x.receipt.fill)+' · paper cost '+Live.paperDollars(x.receipt.cost),'split-foot'));
+    if(x.receipt)progressScalp.append(el('small','Bought '+cents(x.receipt.fill)+' · paper cost '+Live.paperDollars(x.receipt.cost),'split-foot'));
    }
    for(const x of current.filter(x=>x.missing))progressScalp.append(el('small',x.label+' · missed exit quote, unscored','split-foot'));
   }
@@ -1622,14 +1627,15 @@ if(typeof document!=='undefined') (()=>{
   for(const q of hist){
    const line=el('div','','split-decision');
    const title=el('div','','split-round-head');
-   title.append(el('b',q.evaluated?'PAPER '+Live.paperOutcome(q.evaluated.net)+' · '+q.evaluated.side:'PAPER CLOSED'),el('b',q.evaluated?Live.paperDollars(q.evaluated.net,true):'Result pending',q.evaluated?color(q.evaluated.net):'split-foot'));
+   title.append(el('b',q.evaluated?'PAPER '+Live.paperOutcome(q.evaluated.net)+' · '+q.evaluated.side:'PAPER CLOSED'+(q.receipt?' · '+q.receipt.side:'')),el('b',q.evaluated?Live.paperDollars(q.evaluated.net,true):'Result pending',q.evaluated?color(q.evaluated.net):'split-foot'));
    const day=new Date(q.exited*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'});
    line.append(title,el('small',q.variant+' · '+day+' · Entry '+et(q.entered,true)+' → Exit '+et(q.exited,true)+' ET','split-foot'));
-   if(q.evaluated)line.append(el('small','Fill '+cents(q.evaluated.fill)+' · Exit '+cents(q.evaluated.exitFill)+' · Cost '+Live.paperDollars(q.evaluated.cost),'split-foot'));
-   else line.append(el('small','Recorded exit; full result available after this market officially settles.','split-foot'));
+   const fill=q.evaluated||q.receipt;
+   if(fill)line.append(el('small','Bought '+cents(fill.fill)+' · Sold '+cents(fill.exitFill)+' · Cost '+Live.paperDollars(fill.cost),'split-foot'));
+   if(!q.evaluated)line.append(el('small','Recorded exit; result pending official settlement.','split-foot'));
    scalpReceipts.append(line);
   }
-  scalpReceipts.append(el('small','Virtual fills with modeled fees/slippage. Full receipts after official settlement; research totals after 24 hours.','split-foot'));
+  scalpReceipts.append(el('small','Virtual fills with modeled fees/slippage. Recorded fills shown immediately; evaluated results after settlement; research totals after 24 hours.','split-foot'));
   section.append(scalpReceipts);
   const research=favoriteDropdown(full?'sol-observer-full':'sol-observer-split','SOL minute research · expand');
   research.append(card);section.append(research);
