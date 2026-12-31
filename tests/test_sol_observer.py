@@ -148,3 +148,17 @@ class SolObserverTests(unittest.TestCase):
         self.ob.settle(f,T+901)
         self.assertNotIn("evaluated",self.ob.report(T+900+DELAY)["scalp_history"][0])
         self.assertEqual(self.ob.report(T+901+DELAY)["scalp_history"][0]["evaluated"]["side"],"UP")
+
+    def test_retry_later_fresh_quote_inside_checkpoint_only(self):
+        self.sample(300,61)
+        self.assertFalse(self.ob.paper_checkpoint(self.window,60,T+300,None,None,T+300))
+        book={"yes":(5200,5),"no":(4900,5)}
+        self.assertFalse(self.ob.paper_checkpoint(self.window,60,T+304,book,T+299,T+304))
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+306,book,T+306,T+306))
+        # Trade time is the real valid quote, not the earlier observation.
+        p=self.ob.progress(self.window,60,T+307,T+307)
+        self.assertEqual(p["scalp_entries"][0]["entered"],T+306)
+        self.assertFalse(self.ob.paper_checkpoint(self.window,60,T+309,book,T+309,T+309))
+        self.sample(600,59)
+        self.assertFalse(self.ob.paper_checkpoint(self.window,60,T+611,book,T+611,T+611))
+        self.assertEqual(self.ob.progress(self.window,60,T+612,T+612)["virtual_entries"][0]["entered"],T+306)
