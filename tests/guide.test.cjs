@@ -409,8 +409,8 @@ test('restore selected paper alerts silently, honor off and revoked permission',
   const $=k=>boxes[k]??={checked:k.startsWith('alertBTC'),defaultChecked:k.startsWith('alertBTC')};
   const window={Notification,isSecureContext:true,addEventListener:(k,fn)=>listeners[k]=fn};
   const init=new Function('window','Notification','navigator','localStorage','$','timestamp','Live',
-   "const document={hidden:false},api='',et=String,press=()=>{},put=(k,v)=>$(k).text=v;"+block+
-   ";return {canAlert,notifyPaper}");
+   "const document={hidden:false},api='',et=String,num=Number.isFinite,press=()=>{},put=(k,v)=>$(k).text=v;"+block+
+   ";return {canAlert,notifyResults}");
   return {...init(window,Notification,navigator,localStorage,$,()=>clock,Live),$,listeners};
  }
  const flush=()=>new Promise(r=>setImmediate(r));
@@ -425,12 +425,18 @@ test('restore selected paper alerts silently, honor off and revoked permission',
  assert.equal(p.canAlert(),true);assert.equal(sent.length,1);
  assert.equal(p.$('alertBTCEarly').checked,false);
  assert.equal(p.$('alertSOLLate').checked,true);assert.equal(p.$('alertDetails').checked,true);
- const market='KXSOL15M-TEST',asset='SOL',current={asset,market,lane:'late',side:'UP',
-   observed:1601,closes:1900,ask:5200,fill:5300,cost:5500,entry_fee:200};
- const d={mode:'paper',crypto_breakout:{SOL:{market,asset,feeds:3,end:1900,at:1603,lanes:{late:{current}}}}};
- clock=1604;p.notifyPaper(d,null);p.notifyPaper(d,null);await flush();
+ const score=(closed,wins,pnl)=>({closed,wins,pnl});
+ const packet=(closed,wins,pnl)=>({mode:'paper',crypto_breakout:{SOL:{lanes:{late:score(closed,wins,pnl)}}}});
+ clock=1604;p.notifyResults(packet(0,0,0),clock);
+ clock=1605;p.notifyResults(packet(3,2,.25),clock);
+ p.notifyResults(packet(3,2,.25),clock);await flush();
+ assert.equal(sent.length,1);
+ clock=2504;p.notifyResults(packet(3,2,.25),clock);await flush();assert.equal(sent.length,1);
+ clock=2505;p.notifyResults(packet(3,2,.25),clock);p.notifyResults(packet(3,2,.25),clock);await flush();
  assert.equal(sent.length,2);assert.equal(sent[1].options.silent,false);
- p=launch();await flush();p.notifyPaper(d,null);assert.equal(sent.length,2);
+ assert.match(sent[1].options.body,/3 completed · 2 won/);
+ assert.doesNotMatch(JSON.stringify(sent[1]),/OVER|UNDER|Coinbase|actions|fill/);
+ p=launch();await flush();p.notifyResults(packet(3,2,.25),clock);assert.equal(sent.length,2);
  Notification.permission='denied';p=launch();await flush();
  assert.equal(p.canAlert(),false);assert.equal(Notification.calls,1);
  Notification.permission='granted';p=launch();await flush();
