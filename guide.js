@@ -1793,9 +1793,9 @@ if(typeof document!=='undefined') (()=>{
   if(state.activeTab==='trading'&&state.chart!=='tv')chart(d);
  }
  let request=null,timer;
- const prefKey='edge.paperAlerts.v1',enabledSince={};
+ const prefKey='edge.paperAlerts.v1',queueKey='edge.completedResultsQueue.v2',enabledSince={};
  const resultDelay=900; // Allow any early close's 15-minute market to finish.
- let resultBaseline=new Map(),resultQueue=[];
+ let resultBaseline=new Map(),resultQueue=[],sending=new Set();
  const alertKeys=['BTCEarly','BTCLate','SOLEarly','SOLLate','ETHEarly','ETHLate','Details'];
  let alertRegistration=null,alertWanted=false,alertEpoch=0,alertSaved=true;
  const canAlert=()=>!!(alertRegistration&&Notification.permission==='granted');
@@ -1810,6 +1810,20 @@ if(typeof document!=='undefined') (()=>{
    localStorage.setItem(prefKey,JSON.stringify({enabled:alertWanted,choices}));
    alertSaved=true;
   }catch{alertSaved=false}
+ }
+ function persistResults(){
+  try{localStorage.setItem(queueKey,JSON.stringify({baseline:[...resultBaseline],queue:resultQueue,enabledSince}));}catch{alertSaved=false;}
+ }
+ function restoreResults(){
+  try{
+   const p=JSON.parse(localStorage.getItem(queueKey)||'null');
+   if(!p||!Array.isArray(p.baseline)||!Array.isArray(p.queue))return;
+   const keys=alertKeys.filter(k=>k!=='Details');
+   const validScore=s=>s&&Number.isInteger(s.closed)&&s.closed>=0&&Number.isInteger(s.wins)&&s.wins>=0&&s.wins<=s.closed&&Number.isFinite(s.pnl);
+   resultBaseline=new Map(p.baseline.filter(x=>Array.isArray(x)&&keys.includes(x[0])&&validScore(x[1])));
+   resultQueue=p.queue.filter(q=>q&&keys.includes(q.key)&&q.key===q.asset+q.strategy&&Number.isFinite(q.at)&&q.at<=timestamp()&&timestamp()-q.at<86400&&Number.isInteger(q.total)&&q.total>=q.closed&&validScore(q));
+   for(const k of keys)if(Number.isFinite(p.enabledSince?.[k]))enabledSince[k]=p.enabledSince[k];
+  }catch{alertSaved=false;}
  }
  function stopAlerts(message){
   ++alertEpoch;
@@ -1844,7 +1858,7 @@ if(typeof document!=='undefined') (()=>{
    });
    if(epoch!==alertEpoch)return;
    alertRegistration=reg;resultBaseline.clear();resultQueue=[];alertWanted=true;
-   if(manual)saveAlerts();
+   if(manual){saveAlerts();persistResults();}else restoreResults();
    alertState('On · completed paper results only · keep Edge open.');
    if(document.hidden&&!request)poll();
   }catch{
@@ -1860,7 +1874,7 @@ if(typeof document!=='undefined') (()=>{
   for(const k of alertKeys){
    const box=$('alert'+k),value=prefs?.choices?.[k];
    const checked=typeof value==='boolean'?value:box.defaultChecked;
-   if(checked&&!box.checked)enabledSince[k]=timestamp();
+   if(checked&&!box.checked&&prefs?.enabled!==true)enabledSince[k]=timestamp();
    box.checked=checked;
   }
   if(prefs?.enabled===true){
@@ -1869,11 +1883,12 @@ if(typeof document!=='undefined') (()=>{
  }
  $('paperAlerts').onclick=()=>{
   if(!alertWanted)return startAlerts(true);
-  stopAlerts('Off · no phone notifications');saveAlerts();
+  stopAlerts('Off · no phone notifications');saveAlerts();persistResults();
   if(!alertSaved)alertState('Off');
  };
  for(const k of alertKeys)$('alert'+k).onchange=()=>{
   enabledSince[k]=timestamp();saveAlerts();
+  resultQueue=resultQueue.filter(q=>q.key!==k);persistResults();
   if(!alertSaved)alertState(canAlert()?'On':'Off');
  };
  window.addEventListener('storage',event=>{
@@ -1886,6 +1901,7 @@ if(typeof document!=='undefined') (()=>{
    return;
   }
   const epoch=alertEpoch;
+  const before=JSON.stringify([Array.from(resultBaseline),resultQueue]);
   for(const a of Live.splitResults(d))for(const lane of a.lanes){
    const key=a.asset+lane.label,s=lane.score;
    if(!s||(s.closed>0&&!num(s.pnl))){resultBaseline.delete(key);continue;}
@@ -1900,18 +1916,20 @@ if(typeof document!=='undefined') (()=>{
    resultQueue.push({key,asset:a.asset,strategy:lane.label,closed:next.closed-old.closed,
     wins:next.wins-old.wins,pnl:next.pnl-old.pnl,total:next.closed,at:now});
   }
-  const due=resultQueue.filter(q=>now-q.at>=resultDelay);
-  resultQueue=resultQueue.filter(q=>now-q.at<resultDelay);
+  resultQueue=resultQueue.filter(q=>$('alert'+q.key).checked&&q.at>=(enabledSince[q.key]||0)&&now-q.at<86400);
+  if(before!==JSON.stringify([Array.from(resultBaseline),resultQueue]))persistResults();
+  const due=resultQueue.filter(q=>now-q.at>=resultDelay&&now>=(q.retryAfter||0));
   for(const q of due){
-   if(!$('alert'+q.key).checked||q.at<(enabledSince[q.key]||0))continue;
+   const token=q.key+'-'+q.total;if(sending.has(token))continue;sending.add(token);
    const title=q.asset+' '+q.strategy+' Breakout · paper results';
    const body=$('alertDetails').checked
     ?q.closed+' completed · '+q.wins+' won · '+Live.dollars(q.pnl)+' modeled net'
     :'New completed paper results. Open Edge to review.';
    alertRegistration.showNotification(title,{body,silent:false,tag:'edge-results-'+q.key+'-'+q.total,
     timestamp:now*1000,data:{kind:'settled-results'}})
-    .then(()=>epoch===alertEpoch&&alertState('On · last results alert '+et(now,true)+' ET. Keep Edge open.'))
-    .catch(()=>epoch===alertEpoch&&alertState('Notification delivery failed · check device permissions.'));
+    .then(()=>{if(epoch!==alertEpoch)return;resultQueue=resultQueue.filter(x=>x.key!==q.key||x.total!==q.total);persistResults();alertState('On · last results alert '+et(now,true)+' ET. Keep Edge open.');})
+    .catch(()=>{if(epoch!==alertEpoch)return;q.retryAfter=timestamp()+60;persistResults();alertState('Notification delivery failed · will retry. Check device permissions.');})
+    .finally(()=>sending.delete(token));
   }
  }
  function pause(reason){
