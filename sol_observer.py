@@ -184,7 +184,7 @@ class Observer:
         return exits
 
     def progress(self, window, target, at, now):
-        """Current-round collection metadata only. No sample prices or forecasts."""
+        """Current-round collection status and recorded virtual fills, no forecast."""
         market, opened, closes=window
         if (not isinstance(market,str) or not market.startswith("KXSOL15M-") or
             not all(finite(x) for x in (opened,closes,target,at,now)) or
@@ -197,12 +197,21 @@ class Observer:
             WHERE market=? AND at<=? ORDER BY minute""",(market,at)).fetchall()
         slots=[p[0] for p in points]
         entries=self.db.execute("SELECT minute,entered FROM sol_checkpoint_paper_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
-        scalp=self.db.execute("SELECT minute,entered,exited FROM sol_scalp_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
-        adaptive=self.db.execute("SELECT minute,entered,exited,deadline FROM sol_scalp_adaptive_v1 WHERE market=? AND entered<=? ORDER BY minute",(market,at)).fetchall()
+        scalp=self.db.execute("""SELECT s.minute,s.entered,s.exited,p.side,p.fill,p.cost
+            FROM sol_scalp_v1 s JOIN sol_checkpoint_paper_v1 p ON p.market=s.market AND p.minute=s.minute
+            WHERE s.market=? AND s.entered<=? ORDER BY s.minute""",(market,at)).fetchall()
+        adaptive=self.db.execute("""SELECT s.minute,s.entered,s.exited,s.deadline,p.side,p.fill,p.cost
+            FROM sol_scalp_adaptive_v1 s JOIN sol_checkpoint_paper_v1 p ON p.market=s.market AND p.minute=s.minute
+            WHERE s.market=? AND s.entered<=? ORDER BY s.minute""",(market,at)).fetchall()
+        def record(m,t,x,side,fill,cost,deadline):
+            row=dict(minute=m,entered=t,exited=x)
+            if x is None and at<=deadline:
+                row["receipt"]=dict(side=side,fill=fill/10000,cost=cost/10000)
+            return row
         return dict(market=market,closes=closes,at=at,slots=slots,last_at=points[-1][1] if points else None,
                     virtual_entries=[dict(minute=m,entered=t) for m,t in entries],
-                    scalp_entries=[dict(minute=m,entered=t,exited=x) for m,t,x in scalp],
-                    adaptive_entries=[dict(minute=m,entered=t,exited=x,deadline=d) for m,t,x,d in adaptive])
+                    scalp_entries=[record(m,t,x,side,fill,cost,t+75) for m,t,x,side,fill,cost in scalp],
+                    adaptive_entries=[dict(record(m,t,x,side,fill,cost,d),deadline=d) for m,t,x,d,side,fill,cost in adaptive])
 
     def settle(self, feed, now):
         # One due lookup per cycle at most, with older delayed results rotated.

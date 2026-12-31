@@ -686,3 +686,17 @@ test('adaptive SOL paper position status stays separate and history does not dup
  assert.deepEqual(Live.scalpHistory(d,now,x).map(q=>q.variant),['Adaptive','Fixed']);
  a.research_coverage.adaptive_entries[1].deadline=2000;assert.equal(read().coverage.adaptive,null);
 });
+
+test('active paper fill is shown only from a validated recorded receipt',()=>{
+ const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
+ a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601,
+  virtual_entries:[{minute:10,entered:1601}],
+  scalp_entries:[{minute:10,entered:1601,exited:null,receipt:{side:'DOWN',fill:.53,cost:.55}}],
+  adaptive_entries:[{minute:10,entered:1601,exited:null,deadline:1895,receipt:{side:'DOWN',fill:.53,cost:.55}}]};
+ const read=(t=now)=>Live.solLive(d,t,Live.splitRounds(d,t,'').SOL);
+ assert.deepEqual(read().coverage.scalp[0].receipt,{side:'DOWN',fill:.53,cost:.55});
+ assert.deepEqual(read().coverage.adaptive[0].receipt,{side:'DOWN',fill:.53,cost:.55});
+ assert.equal(read(now+10),null);
+ a.research_coverage.scalp_entries[0].receipt.cost=.1;
+ assert.equal(read().coverage.scalp[0].receipt,undefined);
+});

@@ -104,7 +104,7 @@ class SolObserverTests(unittest.TestCase):
         self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+600,book,T+600,T+600))
         p=self.ob.progress(self.window,60,T+600,T+600)
         self.assertEqual(p["virtual_entries"],[dict(minute=5,entered=T+300),dict(minute=10,entered=T+600)])
-        self.assertNotIn("side",str(p))
+        self.assertNotIn("side",str(p["virtual_entries"]))
         f=Mock();f.final.return_value="yes"
         self.ob.settle(f,T+901)
         self.assertEqual(self.ob.report(T+900+DELAY)["paper"]["5"]["closed"],0)
@@ -129,7 +129,7 @@ class SolObserverTests(unittest.TestCase):
         p=self.ob.progress(self.window,60,T+677,T+677)
         self.assertEqual(p["scalp_entries"][0]["exited"],T+360)
         self.assertIsNone(p["scalp_entries"][1]["exited"])
-        self.assertNotIn("side",str(p))
+        self.assertNotIn("side",str(p["virtual_entries"]))
         f=Mock();f.final.return_value="yes"
         self.ob.settle(f,T+901)
         self.assertEqual(self.ob.report(T+900+DELAY)["scalp"]["closed"],0)
@@ -191,3 +191,15 @@ class SolObserverTests(unittest.TestCase):
         self.assertEqual(self.ob.adaptive_step(self.window,60,T+884,book,T+884,T+884),0)
         self.assertEqual(self.ob.adaptive_step(self.window,60,T+886,book,T+886,T+886),1)
         self.assertEqual(self.ob.progress(self.window,60,T+887,T+887)["adaptive_entries"][0]["exited"],T+886)
+
+    def test_open_virtual_receipts_only_come_from_recorded_ledger(self):
+        book={"yes":(5200,5),"no":(4900,5)}
+        self.sample(300,61)
+        self.assertTrue(self.ob.paper_checkpoint(self.window,60,T+300,book,T+300,T+300))
+        p=self.ob.progress(self.window,60,T+310,T+310)
+        for k in ("scalp_entries","adaptive_entries"):
+            self.assertEqual(p[k][0]["receipt"]["side"],"UP")
+            self.assertEqual(p[k][0]["receipt"]["fill"],.53)
+            self.assertGreater(p[k][0]["receipt"]["cost"],.53)
+        self.assertNotIn("receipt",self.ob.progress(self.window,60,T+376,T+376)["scalp_entries"][0])
+        self.assertIsNone(self.ob.progress(("KXSOL15M-OTHER",T,T+900),60,T+310,T+314))

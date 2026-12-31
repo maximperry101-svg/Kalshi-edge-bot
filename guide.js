@@ -386,14 +386,19 @@ const Live = (() => {
    [5,10].includes(e?.minute)&&c.slots.includes(e.minute)&&num(e.entered)&&e.entered<=a.at
    &&e.entered>=a.end-900+e.minute*60&&e.entered<=a.end-900+e.minute*60+10
    &&(i===0||e.minute>c.virtual_entries[i-1].minute))?c.virtual_entries.map(e=>({minute:e.minute,entered:e.entered})):null;
+  function recordedFill(e,deadline){
+   const r=e.receipt;
+   if(e.exited!==null||a.at>deadline||!r||!['UP','DOWN'].includes(r.side)||!num(r.fill)||!num(r.cost)||r.fill<=0||r.fill>=1||r.cost<r.fill||r.cost>=1)return {};
+   return {receipt:{side:r.side,fill:r.fill,cost:r.cost}};
+  }
   const scalp=Array.isArray(c.scalp_entries)&&c.scalp_entries.length<=2&&c.scalp_entries.every((e,i)=>
    entries?.some(x=>x.minute===e.minute&&x.entered===e.entered)
    &&(e.exited===null||(num(e.exited)&&e.exited>=e.entered+60&&e.exited<=e.entered+75&&e.exited<=a.at))
-   &&(i===0||e.minute>c.scalp_entries[i-1].minute))?c.scalp_entries.map(e=>({minute:e.minute,entered:e.entered,exited:e.exited,missing:e.exited===null&&a.at>e.entered+75})):null;
+   &&(i===0||e.minute>c.scalp_entries[i-1].minute))?c.scalp_entries.map(e=>({minute:e.minute,entered:e.entered,exited:e.exited,missing:e.exited===null&&a.at>e.entered+75,...recordedFill(e,e.entered+75)})):null;
   const adaptive=Array.isArray(c.adaptive_entries)&&c.adaptive_entries.length<=2&&c.adaptive_entries.every((e,i)=>
    entries?.some(x=>x.minute===e.minute&&x.entered===e.entered)&&num(e.deadline)&&e.deadline===Math.min(e.entered+300,a.end-5)
    &&(e.exited===null||(num(e.exited)&&e.exited>=e.entered+60&&e.exited<=e.deadline&&e.exited<=a.at))
-   &&(i===0||e.minute>c.adaptive_entries[i-1].minute))?c.adaptive_entries.map(e=>({minute:e.minute,entered:e.entered,exited:e.exited,missing:e.exited===null&&a.at>e.deadline})):null;
+   &&(i===0||e.minute>c.adaptive_entries[i-1].minute))?c.adaptive_entries.map(e=>({minute:e.minute,entered:e.entered,exited:e.exited,missing:e.exited===null&&a.at>e.deadline,...recordedFill(e,e.deadline)})):null;
   market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at,entries,scalp,adaptive};
   return market;
  }
@@ -1599,7 +1604,11 @@ if(typeof document!=='undefined') (()=>{
   if(!coverage?.scalp)progressScalp.append(el('small','Waiting for fresh scalper status','split-foot'));
   else{
    if(!open.length)progressScalp.append(el('small','No active paper position','split-foot'));
-   for(const x of open)progressScalp.append(el('b','PAPER OPEN · '+x.label),el('small','1 virtual contract · recorded '+et(x.entered,true)+' ET','split-foot'));
+   for(const x of open){
+    progressScalp.append(el('b','PAPER '+(x.receipt?x.receipt.side+' · ':'')+'OPEN · '+x.label,x.receipt?dir(x.receipt.side):''),
+     el('small','1 virtual contract · recorded '+et(x.entered,true)+' ET','split-foot'));
+    if(x.receipt)progressScalp.append(el('small','Recorded fill '+cents(x.receipt.fill)+' · paper cost '+Live.paperDollars(x.receipt.cost),'split-foot'));
+   }
    for(const x of current.filter(x=>x.missing))progressScalp.append(el('small',x.label+' · missed exit quote, unscored','split-foot'));
   }
   scalper.append(progressScalp,el('small',sc?.closed?sc.closed+' control evaluated · '+pc(sc.wins/sc.closed)+' wins · '+Live.paperDollars(sc.net,true)+' net':'24-hour aggregate research totals pending','split-foot'));
