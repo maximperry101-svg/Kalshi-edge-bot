@@ -393,6 +393,27 @@ const Live = (() => {
   market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at,entries,scalp};
   return market;
  }
+ // Merge a just-closed current paper record with the persistent recent history.
+ // Before the research delay only recorded timestamps are displayed.
+ function scalpHistory(d,now,feed){
+  if(d?.mode!=='paper'||!num(now))return [];
+  const seen=new Map();
+  const rows=d?.mode==='paper'&&Array.isArray(d.sol_research?.scalp_history)?d.sol_research.scalp_history:[];
+  for(const r of rows.slice(0,10)){
+   if(![5,10].includes(r?.minute)||!num(r.entered)||!num(r.exited)||r.exited>now||r.exited<r.entered+60||r.exited>r.entered+75)continue;
+   const e=r.evaluated;
+   const evaluated=e&&['UP','DOWN'].includes(e.side)&&[e.fill,e.exit_fill,e.net,e.cost,e.resolved].every(num)
+    &&e.resolved>=r.exited&&e.resolved<=now-86400&&e.fill>0&&e.fill<1&&e.exit_fill>0&&e.exit_fill<1
+    &&e.cost>=e.fill&&e.cost<1&&e.net>=-1&&e.net<=1?{side:e.side,fill:e.fill,exitFill:e.exit_fill,net:e.net,cost:e.cost}:null;
+   seen.set(r.entered+':'+r.minute,{minute:r.minute,entered:r.entered,exited:r.exited,evaluated});
+  }
+  for(const r of feed?.coverage?.scalp||[]){
+   if(!num(r.exited))continue;
+   const k=r.entered+':'+r.minute;
+   if(!seen.has(k))seen.set(k,{minute:r.minute,entered:r.entered,exited:r.exited,evaluated:null});
+  }
+  return [...seen.values()].sort((a,b)=>b.exited-a.exited).slice(0,10);
+ }
  function solStudy(d,now){
   const r=d?.mode==='paper'?d.sol_research:null;
   const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -476,7 +497,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,roundCountdown,favoriteGroups,favoriteRecent,solRecent,solLive,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,roundCountdown,favoriteGroups,favoriteRecent,solRecent,solLive,scalpHistory,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1542,7 +1563,7 @@ if(typeof document!=='undefined') (()=>{
    }
    note('Counts in parentheses are actual observations. Missing/flat samples excluded from corresponding comparisons. Repeated minutes in the same round are not independent; accuracy alone does not establish profitability.');
   }
-  card.append(panel);section.append(card);
+  card.append(panel);
   const scalper=el('article','','split-card sol-receipts-card');
   const scalpHead=el('div','','split-round-head');
   scalpHead.append(el('strong','SOL Scalper · paper experiment','split-card-title'),roundClock('SOL',live?.SOL,now));scalper.append(scalpHead);
@@ -1552,16 +1573,34 @@ if(typeof document!=='undefined') (()=>{
   totals.append(el('b',sc?sc.entries+' virtual entries':'— entries'),el('b',sc?sc.exits+' virtual exits':'— exits'));
   scalper.append(totals);
   const progressScalp=el('div','','split-decision');
-  if(coverage?.scalp){
-   for(const m of [5,10]){
-    const x=coverage.scalp.find(e=>e.minute===m);
-    const label=x?(num(x.exited)?'PAPER EXIT RECORDED · '+et(x.exited,true)+' ET':x.missing?'Exit quote missing · unscored':'PAPER OPEN · '+et(x.entered,true)+' ET'):'No virtual entry recorded';
-    progressScalp.append(el('small','Minute '+m+' · '+label,'split-foot'));
-   }
-  }else progressScalp.append(el('small','Waiting for fresh scalper status','split-foot'));
+  progressScalp.append(el('b','Active paper trades'));
+  if(!coverage?.scalp)progressScalp.append(el('small','Waiting for fresh scalper status','split-foot'));
+  else{
+   const open=coverage.scalp.filter(x=>x.exited===null&&!x.missing);
+   if(!open.length)progressScalp.append(el('small','No active paper position','split-foot'));
+   for(const x of open)progressScalp.append(el('b','PAPER OPEN · 1 virtual contract'),el('small','Recorded '+et(x.entered,true)+' ET · waiting for modeled exit','split-foot'));
+   for(const x of coverage.scalp.filter(x=>x.missing))progressScalp.append(el('small','Minute '+x.minute+' · missed exit quote, unscored','split-foot'));
+  }
   scalper.append(progressScalp,el('small',sc?.closed?sc.closed+' evaluated · '+pc(sc.wins/sc.closed)+' wins · '+Live.paperDollars(sc.net,true)+' net · '+sc.missing+' unscored':'No evaluated wins or losses yet','split-foot'));
-  scalper.append(el('small','Modeled fees and slippage on both sides; missing exits are unscored. Results delayed after official settlement.','split-foot'));
   section.append(scalper);
+  const scalpReceipts=el('article','','split-card sol-receipts-card');
+  scalpReceipts.append(el('strong','SOL Scalper · trade history','split-card-title'));
+  const hist=Live.scalpHistory(d,now,feed);
+  if(!hist.length)scalpReceipts.append(el('small','No completed virtual scalp yet','split-foot'));
+  for(const q of hist){
+   const line=el('div','','split-decision');
+   const title=el('div','','split-round-head');
+   title.append(el('b',q.evaluated?'PAPER '+Live.paperOutcome(q.evaluated.net)+' · '+q.evaluated.side:'PAPER CLOSED'),el('b',q.evaluated?Live.paperDollars(q.evaluated.net,true):'Result pending',q.evaluated?color(q.evaluated.net):'split-foot'));
+   const day=new Date(q.exited*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'});
+   line.append(title,el('small',day+' · Entry '+et(q.entered,true)+' → Exit '+et(q.exited,true)+' ET','split-foot'));
+   if(q.evaluated)line.append(el('small','Fill '+cents(q.evaluated.fill)+' · Exit '+cents(q.evaluated.exitFill)+' · Cost '+Live.paperDollars(q.evaluated.cost),'split-foot'));
+   else line.append(el('small','Recorded exit; full result available after research delay.','split-foot'));
+   scalpReceipts.append(line);
+  }
+  scalpReceipts.append(el('small','Virtual fills with modeled fees/slippage. Financial results released after official settlement + 24 hours.','split-foot'));
+  section.append(scalpReceipts);
+  const research=favoriteDropdown(full?'sol-observer-full':'sol-observer-split','SOL minute research · expand');
+  research.append(card);section.append(research);
   const receipts=el('article','','split-card sol-receipts-card');
   receipts.append(el('strong','Recent SOL paper trades','split-card-title'),
    el('small','Closed entries from Early and Late Breakout, not the minute observer.','split-foot'));
@@ -1576,7 +1615,8 @@ if(typeof document!=='undefined') (()=>{
     el('small','Settled '+date+' · '+et(q.exited,true)+' ET','split-foot'));
    receipts.append(line);
   }
-  section.append(receipts);host.append(section);
+  const breakoutHistory=favoriteDropdown(full?'sol-breakout-history-full':'sol-breakout-history-split','SOL breakout history · expand');
+  breakoutHistory.append(receipts);section.append(breakoutHistory);host.append(section);
  }
  function renderFavoriteGroups(host,d,now,err,full=false){
   const live=Live.splitRounds(d,now,err);
@@ -1601,7 +1641,7 @@ if(typeof document!=='undefined') (()=>{
   put('feed',status.label);
   put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
   syncRoundClocks(live,now);
-  const key=JSON.stringify(['split',m,archive,live,Live.solStudy(d,now),Live.solRecent(d,now),Live.solLive(d,now,live.SOL)]);
+  const key=JSON.stringify(['split',m,archive,live,Live.solStudy(d,now),Live.solRecent(d,now),Live.solLive(d,now,live.SOL),Live.scalpHistory(d,now,Live.solLive(d,now,live.SOL))]);
   if(state.key===key)return;
   state.key=key;
   host.replaceChildren();
@@ -1669,7 +1709,7 @@ if(typeof document!=='undefined') (()=>{
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
   const favoriteRounds=state.asset==='FAV'&&state.activeTab==='trading'?Live.splitRounds(d,now,err):null;
   if(favoriteRounds)syncRoundClocks(favoriteRounds,now);
-  const favoriteKey=favoriteRounds?JSON.stringify([favoriteRounds,Live.splitResults(d),Live.solStudy(d,now),Live.solRecent(d,now),Live.solLive(d,now,favoriteRounds.SOL)]):'';
+  const favoriteKey=favoriteRounds?JSON.stringify([favoriteRounds,Live.splitResults(d),Live.solStudy(d,now),Live.solRecent(d,now),Live.solLive(d,now,favoriteRounds.SOL),Live.scalpHistory(d,now,Live.solLive(d,now,favoriteRounds.SOL))]):'';
   const key=[favoriteKey,ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,state.asset,alt?.at,altOk,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;

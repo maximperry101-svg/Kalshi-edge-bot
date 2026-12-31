@@ -44,3 +44,9 @@ loss. Both entry and exit fees/slippage are included. No old checkpoints are
 backfilled. Current-round status is metadata (recorded entry/exit times),
 and aggregate net results are released only after official settlement plus
 the research delay. This is not a proven scalping rule.
+
+The Scalper dashboard now leads with active simulated positions and a
+persistent history of actually recorded virtual exits. Entry/exit timestamps
+appear as soon as recorded; receipt direction, modeled prices and net P&L
+are only released after official settlement plus the 24-hour study delay.
+Observer metrics and the original breakout history remain expandable.
