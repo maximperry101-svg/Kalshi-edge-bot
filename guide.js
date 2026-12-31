@@ -368,6 +368,23 @@ const Live = (() => {
   return ['Early','Late'].flatMap(label=>favoriteRecent(d,'SOL',label,now).map(q=>({...q,label})))
    .sort((a,b)=>b.exited-a.exited);
  }
+ // Live SOL market display and observation coverage only, not study forecasts.
+ function solLive(d,now,round){
+  const a=d?.mode==='paper'?d.crypto_breakout?.SOL:null,c=a?.research_coverage;
+  if(!round?.fresh||!a||!num(a.at)||!num(now)||now-a.at>8||now<a.at-2||now>=a.end
+     ||a.end!==round.end||a.spot!==round.spot||a.target!==round.target)return null;
+  const market={spot:a.spot,target:a.target,at:a.at,feeds:a.feeds,coverage:null};
+  if(!c||c.market!==a.market||c.closes!==a.end||c.at!==a.at||!Array.isArray(c.slots)||c.slots.length>15)return market;
+  const elapsed=a.at-(a.end-900),minute=Math.floor(elapsed/60);
+  if(minute<0||minute>14||!c.slots.every((x,i)=>Number.isInteger(x)&&x>=0&&x<=minute&&(i===0||x>c.slots[i-1])))return market;
+  if(c.slots.length){
+   const last=c.slots.at(-1),offset=c.last_at-(a.end-900)-last*60;
+   if(!num(c.last_at)||c.last_at>a.at||offset<0||offset>10)return market;
+  }else if(c.last_at!==null)return market;
+  const slots=Array.from({length:15},(_,i)=>c.slots.includes(i)?'captured':elapsed-i*60>10?'missed':'pending');
+  market.coverage={minute,slots,captured:c.slots.length,lastAt:c.last_at};
+  return market;
+ }
  function solStudy(d,now){
   const r=d?.mode==='paper'?d.sol_research:null;
   const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -436,7 +453,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,roundCountdown,favoriteGroups,favoriteRecent,solRecent,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,roundCountdown,favoriteGroups,favoriteRecent,solRecent,solLive,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1425,13 +1442,30 @@ if(typeof document!=='undefined') (()=>{
   const head=el('div','','split-round-head');
   head.append(el('h2','Solana · SOL','split-group-head'),roundClock('SOL',live?.SOL,now));section.append(head);
   const card=el('article','','split-card sol-research-card');
-  const s=Live.solStudy(d,now);
-  card.append(el('strong','Solana minute study','split-card-title'),
+  const s=Live.solStudy(d,now),feed=Live.solLive(d,now,live?.SOL);
+  card.append(el('strong','Solana minute study · live','split-card-title'),
    el('small','Research observer · no paper or real orders','split-foot'));
+  const prices=el('div','','sol-live-prices');
+  for(const [label,value] of [['Current SOL spot estimate',feed?.spot],['Market line',feed?.target]]){
+   const box=el('div','','sol-live-price');
+   box.append(el('small',label,'split-foot'),el('b',num(value)?cash(value,5):'—'));
+   prices.append(box);
+  }
+  card.append(prices,el('small',feed?feed.feeds+' fresh price sources · '+et(feed.at,true)+' ET':'Live market data paused','split-foot'));
   const status=el('div','','split-decision');
   status.append(el('b',s?.online?'OBSERVING':'Checking observer'),
    el('small',s?.online?'Recording fixed minute observations':'Waiting for a verified worker heartbeat','split-foot'));
   card.append(status);
+  const coverage=feed?.coverage;
+  const progress=el('div','','split-decision');
+  progress.append(el('b',coverage?'Round samples '+coverage.captured+' / 15':'Round capture awaiting fresh data'));
+  if(coverage){
+   const tiles=el('div','','sol-minute-grid');
+   coverage.slots.forEach((slot,i)=>tiles.append(el('small',String(i),'sol-minute '+slot)));
+   progress.append(tiles,el('small','0 = opening · green = recorded · gray = missed/pending','split-foot'));
+   progress.append(el('small',num(coverage.lastAt)?'Latest sample '+et(coverage.lastAt,true)+' ET':'No sample captured yet in this round','split-foot'));
+  }
+  card.append(progress);
   const stats=el('div','','split-stats');
   stats.append(el('b',s?.samples!==null&&s?.samples!==undefined?s.samples+' samples':'— samples'),
    el('b',s?s.rounds+' settled':'— settled'));
@@ -1512,7 +1546,7 @@ if(typeof document!=='undefined') (()=>{
   put('feed',status.label);
   put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
   syncRoundClocks(live,now);
-  const key=JSON.stringify(['split',m,archive,live,Live.solStudy(d,now),Live.solRecent(d,now)]);
+  const key=JSON.stringify(['split',m,archive,live,Live.solStudy(d,now),Live.solRecent(d,now),Live.solLive(d,now,live.SOL)]);
   if(state.key===key)return;
   state.key=key;
   host.replaceChildren();
@@ -1580,7 +1614,7 @@ if(typeof document!=='undefined') (()=>{
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
   const favoriteRounds=state.asset==='FAV'&&state.activeTab==='trading'?Live.splitRounds(d,now,err):null;
   if(favoriteRounds)syncRoundClocks(favoriteRounds,now);
-  const favoriteKey=favoriteRounds?JSON.stringify([favoriteRounds,Live.splitResults(d),Live.solStudy(d,now),Live.solRecent(d,now)]):'';
+  const favoriteKey=favoriteRounds?JSON.stringify([favoriteRounds,Live.splitResults(d),Live.solStudy(d,now),Live.solRecent(d,now),Live.solLive(d,now,favoriteRounds.SOL)]):'';
   const key=[favoriteKey,ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,state.asset,alt?.at,altOk,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;

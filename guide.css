@@ -439,3 +439,12 @@ body.split-view #paperAlertPanel .sub{font-size:.68rem}
 
 .sol-receipts-card{margin-top:5px}
 .sol-receipts-card .split-decision .split-round-head b{display:inline;font-size:.76rem}
+
+.sol-live-prices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:5px 0}
+.sol-live-price{border:1px solid var(--line);border-radius:6px;padding:6px;min-width:0}
+.sol-live-price b{font-size:.89rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sol-minute-grid{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:2px;margin:5px 0}
+.sol-minute{text-align:center;border-radius:3px;border:1px solid var(--line);font-size:.63rem;color:var(--sub);padding:3px 0}
+.sol-minute.captured{color:#98e9d0;background:#17362e;border-color:#306a57}
+.sol-minute.missed{background:#26313c}
+.sol-minute.pending{opacity:.65}

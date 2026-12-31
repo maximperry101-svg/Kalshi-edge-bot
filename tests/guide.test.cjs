@@ -535,6 +535,7 @@ test('compact paper view clears stale, future, cross-market and invalid records 
 test('compact paper card DOM preserves totals, shows distinct paper entries and removes stale conditions',()=>{
  const {d,now}=splitPacket();
  d.crypto_breakout.SOL.lanes.early.recent=[{asset:'SOL',lane:'early',market:'KXSOL15M-PREV',side:'UP',observed:600,closes:900,ask:5000,fill:5100,entry_fee:200,cost:5300,net:.47,outcome:'UP',resolved:906}];
+ const a=d.crypto_breakout.SOL;a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601};
  const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
  const code=source.slice(source.indexOf(' function favoriteDropdown('),source.indexOf(' function toggleSplit('));
  const el=(tag,text='',className='')=>({tag,text,className,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},addEventListener(){}});
@@ -544,7 +545,7 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String,names);
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
  assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
- assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/Recent SOL paper trades/);assert.match(text,/Early · UP · WON/);assert.match(text,/\+\$0.47/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
+ assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/Recent SOL paper trades/);assert.match(text,/Round samples 3 \/ 15/);assert.match(text,/Current SOL spot estimate/);assert.match(text,/Early · UP · WON/);assert.match(text,/\+\$0.47/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
  assert.equal(boxes.splitBoard.children.length,5);assert.match(text,/Solana minute study/);
  assert.equal(boxes.splitBoard.children[3].tag,'section');assert.match(JSON.stringify(boxes.splitBoard.children[3]),/Solana minute study/);assert.equal(boxes.splitBoard.children[4].tag,'details');assert.equal(boxes.splitBoard.children[4].open,false);
  const original=boxes.splitBoard.children[0];render(d,now+1,true,'');assert.equal(clockNodes[0].textContent,'04:55 left');assert.equal(boxes.splitBoard.children[0],original);
@@ -623,4 +624,17 @@ test('SOL validation checks matched subset arithmetic and delayed day aggregates
  assert.equal(parse({...r,validation:{...v,neither:4}}).validation,null);
  assert.equal(parse({...r,validation:{...v,days:[{...v.days[0],day:Math.floor(now/86400)}]}}).validation,null);
  assert.equal(parse({...r,validation:null}).validation,null);
+});
+
+test('SOL observer live view labels recorded checkpoints and clears stale or cross-round coverage',()=>{
+ const {d,now}=splitPacket(),a=d.crypto_breakout.SOL;
+ a.research_coverage={market:a.market,closes:a.end,at:a.at,slots:[0,5,10],last_at:1601};
+ const read=(now,err='')=>Live.solLive(d,now,Live.splitRounds(d,now,err).SOL);
+ assert.equal(read(now).coverage.captured,3);
+ assert.equal(read(now).coverage.slots[10],'captured');
+ assert.equal(read(now).coverage.slots[4],'missed');
+ assert.equal(read(now).coverage.slots[11],'pending');
+ assert.equal(read(now+10),null);
+ a.research_coverage.market='KXSOL15M-OTHER';assert.equal(read(now).coverage,null);
+ a.research_coverage.market=a.market;a.research_coverage.slots=[0,11];assert.equal(read(now).coverage,null);
 });

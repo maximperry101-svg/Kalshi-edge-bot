@@ -79,3 +79,17 @@ class SolObserverTests(unittest.TestCase):
         self.assertEqual(len(v["days"]),1)
         self.assertEqual(v["days"][0]["rounds"],12)
         self.assertNotIn("KXSOL",str(r))
+
+    def test_live_progress_is_metadata_only_and_round_specific(self):
+        self.sample(2,60)
+        self.sample(302,61)
+        p=self.ob.progress(self.window,60,T+310,T+310)
+        self.assertEqual(p["slots"],[0,5])
+        self.assertEqual(p["last_at"],T+302)
+        self.assertNotIn("spot",p)
+        self.assertNotIn("side",p)
+        self.assertIsNone(self.ob.progress(self.window,61,T+310,T+310))
+        self.assertIsNone(self.ob.progress(self.window,60,T+310,T+314))
+        self.assertIsNone(self.ob.progress(self.window,60,T+900,T+900))
+        w=("KXSOL15M-NEXT",T+900,T+1800)
+        self.assertEqual(self.ob.progress(w,60,T+900,T+900)["slots"],[])
