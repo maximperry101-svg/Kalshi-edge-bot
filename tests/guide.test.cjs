@@ -451,10 +451,27 @@ test('additional market cards expose only delayed, aggregate historical research
  assert.deepEqual(rows.map(a=>a.asset),['BNB','DOGE','HYPE','NEAR','XRP','ZEC']);
  assert.equal(rows[0].lanes[0].score.pnl,.3);
  assert.equal(rows[0].lanes[0].markets,10);
+ assert.equal(rows[0].lanes[0].status,'Small sample · not conclusive');
  assert.equal(rows[0].lanes[1].score,null);
  assert.ok(!/side|current|ask/.test(JSON.stringify(rows)));
  assert.ok(Live.archivedResults(d,2000).every(a=>a.lanes.every(l=>l.score===null)));
  assert.ok(Live.archivedResults({...d,mode:'live'},100000).every(a=>a.lanes.every(l=>l.score===null)));
+});
+
+test('archived cards distinguish missing, empty, malformed and small samples',()=>{
+ const d=packet(),base={markets:100,closed:0,wins:0,losses:0,flat:0,pnl:0};
+ d.historical_breakout={version:'historical-breakout-v1',latest_settlement:1000,assets:{BNB:{early:base}}};
+ const read=()=>Live.archivedResults(d,100000)[0].lanes[0];
+ assert.equal(read().status,'No modeled fills');
+ d.historical_breakout.assets.BNB.early={...base,markets:0};
+ assert.equal(read().status,'No archived markets');
+ for(const r of [{...base,pnl:.2},{...base,closed:1,wins:1,pnl:1.1},{...base,closed:1,wins:0,losses:1,pnl:.1},{...base,closed:1,wins:0,losses:0},{...base,markets:-1}]){
+  d.historical_breakout.assets.BNB.early=r;
+  assert.equal(read().status,'Invalid archive record');
+  assert.equal(read().score,null);
+ }
+ delete d.historical_breakout.assets.BNB.early;
+ assert.equal(read().status,'No verified archive');
 });
 
 test('compact paper scores remain readable despite invalid or absent live quotes',()=>{
