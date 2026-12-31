@@ -85,6 +85,150 @@
  </details>
  <p class="sub" id="paperAlertStatus" role="status">Checking alert settings…</p>
 </section>
+<details class="panel" id="solFiveResearch" style="padding:12px;margin:8px 0">
+ <summary style="font-weight:700;color:#4be3b3">SOL · Five-minute study</summary>
+ <p class="sub">Historical paper replay only. No live signals or orders. Import settled five-minute SOL paper receipts at least 24 hours old.</p>
+ <label style="display:block;margin:8px 0">Research archive (.json)<input id="solFiveFile" type="file" accept=".json,application/json" style="display:block;width:100%;margin:8px 0"></label>
+ <p id="solFiveStatus" role="status" class="sub">Archive needed — no results yet.</p>
+ <div id="solFiveResults" hidden>
+  <div class="split-stats" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+   <div>Closed <strong id="solFiveCount"></strong></div><div>Win rate <strong id="solFiveRate"></strong></div>
+   <div>Net <strong id="solFiveNet"></strong></div><div>Drawdown <strong id="solFiveDrawdown"></strong></div>
+   <div>Spent <strong id="solFiveSpent"></strong></div><div>Payout <strong id="solFivePayout"></strong></div>
+  </div>
+  <label style="display:block;margin:12px 0">Historical records reviewed <input id="solFiveStep" type="range" min="1" max="1" value="1" style="width:100%"></label>
+  <p class="sub" id="solFiveProgress"></p>
+ </div>
+</details>
+<script>
+(() => {
+function validatedSolFive(rows,now){
+ if(!Array.isArray(rows)||rows.length>10000)throw Error('Expected an archive of up to 10,000 paper receipts.');
+ const seen=new Set();
+ for(const r of rows){
+  if(!r||r.asset!=='SOL'||r.paper!==true||typeof r.market_id!=='string'||!r.market_id.trim()||seen.has(r.market_id)||
+    ![r.round_open,r.round_close,r.settled_at,r.total_cost_cents,r.payout_cents].every(Number.isSafeInteger)||
+    r.round_open<0||r.round_close-r.round_open!==300||r.settled_at<r.round_close||r.settled_at>now-86400||
+    r.total_cost_cents<=0||r.total_cost_cents>100000000||r.payout_cents<0||r.payout_cents>100000000)
+   throw Error('Only unique, settled SOL five-minute paper receipts at least 24 hours old are accepted.');
+  seen.add(r.market_id);
+ }
+ return rows.slice().sort((a,b)=>a.settled_at-b.settled_at||a.market_id.localeCompare(b.market_id));
+}
+function solFiveTotals(rows,count){
+ let spent=0,payout=0,wins=0,peak=0,drawdown=0;
+ for(const r of rows.slice(0,count)){
+  spent+=r.total_cost_cents;payout+=r.payout_cents;
+  if(r.payout_cents>r.total_cost_cents)wins++;
+  peak=Math.max(peak,payout-spent);drawdown=Math.max(drawdown,peak-(payout-spent));
+ }
+ return {spent,payout,wins,net:payout-spent,drawdown};
+}
+const by=id=>document.getElementById(id), money=n=>(n<0?'−':'')+'
+ <section id="activeRounds" class="panel main-view" aria-label="Breakout paper traders and study records"></section>
+ <section id="liveMarket" class="panel market" aria-label="Live Bitcoin market">
+  <div class="reading">
+   <div><div class="label">Bitcoin · USD</div><strong id="btc">—</strong></div>
+   <div><div class="label" id="expiry">Target</div><strong id="target">—</strong></div>
+   <div><div class="label">Time left</div><strong id="clock">—:—</strong></div>
+  </div>
+  <div class="lineup"><b id="gap">Waiting for data</b><span id="change"></span></div>
+  <div class="quotes">
+   <div><span class="up">UP</span><b id="ya">—</b><small id="yb">bid —</small></div>
+   <div><span class="down">DOWN</span><b id="na">—</b><small id="nb">bid —</small></div>
+  </div>
+  <div class="lineup meta"><span id="spread">No verified book</span><span id="sources">Spot estimate</span></div>
+  <div class="seg chart-picker" aria-label="Chart data" role="group">
+   <button id="tv" aria-pressed="false">TradingView</button>
+   <button id="spot" aria-pressed="true">BTC chart</button>
+   <button id="odds" aria-pressed="false">UP odds</button>
+  </div>
+  <div id="tvPanel" hidden>
+   <tv-advanced-chart symbol="CRYPTO:BTCUSD" interval="15" timezone="America/Chicago" allow-symbol-change theme="dark" autosize></tv-advanced-chart>
+   <p id="tvWait" role="status">Loading TradingView…</p>
+  </div>
+  <p id="tvNote" class="micro" hidden>Chart defaults to Chicago time · Edge stays on BTC in ET</p>
+  <div id="edgeChart">
+  <div class="lineup charthead"><span id="legend">BTC price · dashed line = target</span><button id="latest" class="view-btn" type="button" aria-pressed="true">Latest</button></div>
+  <div class="plot" id="plot" tabindex="0" aria-label="Inspect chart readings. Use left and right arrow keys or tap the chart.">
+   <svg id="chart" role="img" aria-label="15-minute Bitcoin estimate and contract target"></svg>
+   <div id="empty">Checking the current contract…</div><div id="crosshair" hidden></div><div id="tip" hidden></div>
+  </div>
+  </div>
+  <div class="call" hidden>
+    <div class="lineup"><strong id="read">Paper engine checking</strong><span id="motion">Paper only</span></div>
+    <div id="why">Waiting for two fresh readings</div>
+    <div id="quick" hidden></div>
+  </div>
+  <details class="timeline" hidden><summary>Trade timeline <span id="recap"></span></summary>
+    <div id="timeline"></div><div id="tradeDetail" class="trade-detail" hidden></div>
+  </details>
+ </section>
+ <section id="featuredRecent" class="panel featured-recent" aria-label="Recent strict Breakout trades"></section>
+ <section id="strictArchive" class="panel right" aria-label="Detailed strict study records" hidden>
+  <details class="strict-study"><summary>Detailed strict records &amp; market data</summary>
+
+  <div class="lineup section-head"><h2>Separate strict study</h2><div class="seg" role="group" aria-label="Score period"><button id="current" aria-pressed="true">Current</button><button id="lifetime" aria-pressed="false">Lifetime</button></div></div>
+  <div id="since"></div>
+  <div id="positions" aria-live="polite"></div>
+  <div class="lineup tabs" role="group" aria-label="Paper trading panels"><button id="tape" aria-pressed="true">Strict trades</button><button id="compare" aria-pressed="false">Strict performance</button><button id="models" aria-pressed="false">Market info</button></div>
+  <div id="filters" class="filters" hidden aria-label="Filter recent paper trades"></div>
+  <div id="content"></div>
+  </details>
+ </section>
+</div>
+<details id="notes" class="panel" hidden><summary>How to read Edge</summary>
+ <div class="explain">
+  <p><b>BTC chart</b> is the default, built-in chart of the current 15-minute market. TradingView remains available as an optional full candlestick chart. BTC target compares sampled spot observations with the contract target. Changing the chart symbol or interval only affects this view. Use BTC chart for the Edge estimate against the contract target, or UP odds for the sampled contract midpoint. These feeds can differ.</p>
+  <p><b>UP and DOWN</b> show the current cost to enter one contract at the ask. The bid is the price available to sell. Quotes are sampled and can move before a fill.</p>
+  <p><b>BTC estimate</b> is the median of at least three spot sources. Kalshi compares its official final-minute index average with its opening target. Even a fresh estimate can differ. Guide entries stop with 90 seconds left.</p>
+  <p><b>Breakout</b> shows the early and late strict Breakout paper traders for Bitcoin, Ethereum and Solana, with separate records. Results shows strict closed-trade performance; History separates strict, practice and other scored paper records. Research contains comparison trials. None place real orders.</p>
+  <p><b>Pullback · scalp.</b> A short dip and recovery must agree with the 20 and 50 exponential moving averages on completed 15-minute candles, short-term relative strength and the contract book. Up to three entries. Exit triggers at +8¢, −12¢ or 60 seconds.</p>
+  <p><b>Sweep · swing.</b> Price must move beyond a recent high or low and return inside the range with a confirming book move. The last 30-minute range sets the required overshoot. Up to two entries. Exit triggers at +18¢, −16¢ or five minutes.</p>
+  <p><b>Breakout · hold.</b> One entry from minute five until minute ten. Price must clear the opening five-minute range and be on the same side of the target. The buffer is $2, or $5 against the last hourly candle. Hold until the official result.</p>
+  <p><b>Paper fills.</b> Two qualifying quotes, a spread up to 2¢ and one contract. Entry adds 1¢ to the ask. Early exits also trigger on an opposite signal or with 65 seconds left and use a later bid less 1¢. Both fills include modeled fees. Missed exits wait for the official result. Each lane keeps its $20 cumulative paper loss limit across versions.</p>
+  <p><b>Dip test.</b> Before minute ten, after at least ten seconds in a Breakout trade, test one extra contract if its ask dips at least 5¢ on two checks and BTC remains on the same side of the target. This comparison only appears in Performance.</p>
+  <p><b>Current</b> starts with the three new rules. Lifetime combines each slot with its earlier history (Momentum, Reversal and Team respectively). The earlier learning trials keep independent records.</p>
+  <p><b>Performance</b> uses independent closed-trade totals, including modeled costs. The cumulative curves use closed trade counts (not shared clock times); open positions are excluded. These simulations can lose money and are not live trade advice. Results compare selling early and holding the same entries to settlement. Results overlap across strategies. Each net total stands alone. The guide uses public data and cannot place orders.</p>
+  <p id="contract">Waiting for contract details</p>
+  <div class="links"><a href="https://help.kalshi.com/en/articles/13823838-crypto-markets" target="_blank" rel="noopener">Settlement rules</a><a href="https://kalshi.com/fee-schedule" target="_blank" rel="noopener">Fees</a></div>
+ </div>
+</details>
+<footer><div class="links"><a id="monitor" href="https://edge-watch.maximperry101.chatgpt.site/monitor.html">Monitor</a><a id="practice" href="https://edge-watch.maximperry101.chatgpt.site/monitor.html#lab">Practice</a><a href="https://kalshi-edge-bot-production.up.railway.app/opening">Opening study</a></div><span>Read only · No orders</span></footer>
+</main>
+</body>
+</html>
++(Math.abs(n)/100).toFixed(2);
+let archive=[];
+const step=by('solFiveStep'),file=by('solFiveFile'),results=by('solFiveResults'),status=by('solFiveStatus');
+function render(){
+ const n=Number(step.value),r=solFiveTotals(archive,n);
+ by('solFiveCount').textContent=n;
+ by('solFiveRate').textContent=(100*r.wins/n).toFixed(1)+'%';
+ by('solFiveNet').textContent=money(r.net);
+ by('solFiveDrawdown').textContent=money(r.drawdown);
+ by('solFiveSpent').textContent=money(r.spent);
+ by('solFivePayout').textContent=money(r.payout);
+ by('solFiveProgress').textContent=n+' of '+archive.length+' completed records reviewed. Historical results only.';
+}
+let selection=0;
+file.addEventListener('change',async()=>{
+ const token=++selection;archive=[];results.hidden=true;
+ status.textContent='Archive needed — no results yet.';
+ if(!file.files[0])return;
+ try{
+  if(file.files[0].size>5000000)throw Error('Archive exceeds 5 MB.');
+  const raw=JSON.parse(await file.files[0].text());
+  if(token!==selection)return;
+  archive=validatedSolFive(raw,Math.floor(Date.now()/1000));
+  if(!archive.length){status.textContent='No settled receipts in archive.';return;}
+  step.max=String(archive.length);step.value=String(archive.length);
+  results.hidden=false;status.textContent='Archive loaded locally; not sent to the server.';render();
+ }catch(e){if(token===selection){archive=[];status.textContent=e instanceof SyntaxError?'Invalid JSON archive.':e.message;}}
+});
+step.addEventListener('input',render);
+})();
+</script>
 <div id="board">
  <section id="activeRounds" class="panel main-view" aria-label="Breakout paper traders and study records"></section>
  <section id="liveMarket" class="panel market" aria-label="Live Bitcoin market">
