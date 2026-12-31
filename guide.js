@@ -286,6 +286,12 @@ const Live = (() => {
    return {asset,name,lanes:[{label:'Early',score:score(early)},{label:'Late',score:score(late)}]};
   });
  }
+ // Countdown is only valid for a verified current market; never roll over on a guess.
+ function roundCountdown(round,now){
+  if(!round?.fresh||!num(round.end)||!num(now)||round.end<=now||round.end-now>900)return '—:—';
+  const secs=Math.ceil(round.end-now);
+  return pad(Math.floor(secs/60))+':'+pad(secs%60);
+ }
  // Independent read-only snapshot: stale/mismatched live data never hides settled totals.
  function splitRounds(d,now,err){
   const blank=()=>({fresh:false,spot:null,target:null,preview:null,end:null,lanes:[{status:'Data paused',trade:null},{status:'Data paused',trade:null}]});
@@ -307,7 +313,8 @@ const Live = (() => {
       ![q.entered,q.price,q.ask].every(num)||q.price<=0||q.price>=1||q.ask<=0||q.ask>=1||
       q.entered<end-(late?300:600)||q.entered>=end-(late?270:300)||q.entered>at)return null;
    if(q.exited!=null&&(!closedPaper(q)||q.exited>at))return null;
-   return {side:q.side,entered:q.entered,price:q.price,closed:closedPaper(q),pnl:closedPaper(q)?q.pnl:null};
+   const closed=closedPaper(q),paid=num(q.entry_fee)&&q.entry_fee>=0&&q.price+q.entry_fee<1?q.price+q.entry_fee:null;
+   return {side:q.side,entered:q.entered,price:q.price,paid,closed,pnl:closed?q.pnl:null};
   }
   function lane(current,status,end,at,late,passed=false){
    if(current)return {status:current.closed?'Paper trade '+paperOutcome(current.pnl):'Paper trade OPEN',trade:current};
@@ -411,7 +418,7 @@ const Live = (() => {
   return {...d,paired:p.paired,scalps:{lanes:adjusted,equity:p.equity,
    recent:d.scalps.recent.filter(q=>q&&q.id>p.after_id)}};
  }
- return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,favoriteGroups,favoriteRecent,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
+ return {scores,validate,display,activeProgress,recordedTrade,paperDollars,paperCashflows,doubleBreakoutPreview,sizedCashflows,compactTrade,compactMoney,paperOutcome,paperSide,activeRecords,closedPaper,roundMarket,partitionPaper,partitionResearch,researchRecords,activeScores,activityText,describeMove,currentTrades,strictRecords,featuredRecords,paperAlertCandidate,breakoutAlerts,extraBreakoutAlerts,paperMessage,lateReceipt,validateResultsPacket,resultsStatus,splitResults,splitRounds,roundCountdown,favoriteGroups,favoriteRecent,solStudy,archivedResults,windowResults,laneScore,curve,num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color};
 })();
 if(typeof document!=='undefined') (()=>{
  const {num,pad,lanes,names,cash,sign,dollars,cents,net,pc,dir,color}=Live;
@@ -1319,13 +1326,28 @@ if(typeof document!=='undefined') (()=>{
   detail.addEventListener('toggle',()=>{if(detail.open)state.favoriteDetails.add(key);else state.favoriteDetails.delete(key);});
   detail.append(el('summary',label));return detail;
  }
+ function roundClock(asset,round,now){
+  return el('b',Live.roundCountdown(round,now)+' left','round-countdown round-clock-'+asset);
+ }
+ function syncRoundClocks(live,now){
+  if(typeof document==='undefined'||!document.querySelectorAll)return;
+  for(const asset of ['BTC','ETH','SOL']){
+   const label=Live.roundCountdown(live[asset],now)+' left';
+   for(const node of document.querySelectorAll('.round-clock-'+asset)){
+    if(node.textContent!==label)node.textContent=label;
+   }
+  }
+ }
  function renderPaperGroups(host,groups,live,full,d,now){
   for(const group of groups){
    const section=el('section','','split-group');
    const round=live[group.asset],places=group.asset==='BTC'?2:5;
    const head=el('div','','split-round-head');
    head.append(el('h2',group.name+' · '+group.asset,'split-group-head'));
-   if(round.fresh)head.append(el('small','Ends '+et(round.end)+' ET','split-foot'));
+   const clock=el('div','','round-clock-wrap');
+   clock.append(roundClock(group.asset,round,now));
+   if(round.fresh)clock.append(el('small','Ends '+et(round.end)+' ET','split-foot'));
+   head.append(clock);
    section.append(head);
    if(round.fresh)section.append(el('small','Spot '+cash(round.spot,places)+' · Round line '+cash(round.target,places),'split-foot'));
    const levels=el('div','','split-levels');
@@ -1359,6 +1381,8 @@ if(typeof document!=='undefined') (()=>{
     if(q){
      decision.append(el('b','PAPER '+q.side+' · '+(q.closed?Live.paperOutcome(q.pnl):'OPEN'),dir(q.side)),
       el('small','Fill '+cents(q.price)+' · '+et(q.entered,true)+' ET','split-foot'));
+     if(num(q.paid))decision.append(el('small','Paper cost '+Live.paperDollars(q.paid)+' incl. fee','split-foot'));
+     if(q.closed&&num(q.pnl))decision.append(el('small','Final paper net '+Live.paperDollars(q.pnl,true),'split-foot '+color(q.pnl)));
     }else decision.append(el('b',round.fresh?'No current paper entry':'Paper status unavailable'),el('small',current.status,'split-foot'));
     card.append(decision);
     if(full){
@@ -1378,9 +1402,10 @@ if(typeof document!=='undefined') (()=>{
    section.append(pair);host.append(section);
   }
  }
- function renderSolStudy(host,d,now,full){
+ function renderSolStudy(host,d,now,full,live){
   const section=el('section','','split-group');
-  section.append(el('h2','Solana · SOL','split-group-head'));
+  const head=el('div','','split-round-head');
+  head.append(el('h2','Solana · SOL','split-group-head'),roundClock('SOL',live?.SOL,now));section.append(head);
   const card=el('article','','split-card sol-research-card');
   const s=Live.solStudy(d,now);
   card.append(el('strong','Solana minute study','split-card-title'),
@@ -1414,7 +1439,7 @@ if(typeof document!=='undefined') (()=>{
  function renderFavoriteGroups(host,d,now,err,full=false){
   const live=Live.splitRounds(d,now,err);
   renderPaperGroups(host,Live.favoriteGroups(d,true),live,full,d,now);
-  renderSolStudy(host,d,now,full);
+  renderSolStudy(host,d,now,full,live);
   const other=favoriteDropdown(full?'other-full':'other-split','Other paper traders · expand');
   renderPaperGroups(other,Live.favoriteGroups(d,false),live,full,d,now);
   const scored=d?.mode==='paper'?(d.styles||d.period):null;
@@ -1433,6 +1458,7 @@ if(typeof document!=='undefined') (()=>{
   put('assetName','Favorites');
   put('feed',status.label);
   put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
+  syncRoundClocks(live,now);
   const key=JSON.stringify(['split',m,archive,live,Live.solStudy(d,now)]);
   if(state.key===key)return;
   state.key=key;
@@ -1499,7 +1525,9 @@ if(typeof document!=='undefined') (()=>{
   put('read',ok?'Paper engine online':'Waiting for data','');
   put('why',progress===null?'Waiting for verified active-study records.':progress+' active-study simulations recorded this window. Older strict trials are separate.');
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
-  const favoriteKey=state.asset==='FAV'&&state.activeTab==='trading'?JSON.stringify([Live.splitRounds(d,now,err),Live.splitResults(d),Live.solStudy(d,now)]):'';
+  const favoriteRounds=state.asset==='FAV'&&state.activeTab==='trading'?Live.splitRounds(d,now,err):null;
+  if(favoriteRounds)syncRoundClocks(favoriteRounds,now);
+  const favoriteKey=favoriteRounds?JSON.stringify([favoriteRounds,Live.splitResults(d),Live.solStudy(d,now)]):'';
   const key=[favoriteKey,ok,t?.at,d?.updated,state.chart,state.tab,state.activeTab,state.activeFilter,state.historyType,state.activeLimit,state.filter,state.selected,state.asset,alt?.at,altOk,v.reason].join('/');
   if(key===state.key)return;
   state.key=key;
