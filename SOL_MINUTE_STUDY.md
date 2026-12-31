@@ -68,3 +68,8 @@ comparisons without assuming the best hindsight exit was achievable. Active
 paper-position metadata for the control and adaptive simulations are distinct;
 full receipts are after official settlement and research comparisons after
 the study delay. No account, order, or alert integration exists.
+
+The active scalp card displays the actually recorded simulated direction and
+historic modeled fill/cost for a verified open virtual receipt. It does not
+generate a recommendation, future trigger, real-time mark, or actual orders.
+Only fresh current-market data can display an active position.
