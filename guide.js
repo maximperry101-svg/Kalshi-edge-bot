@@ -891,6 +891,23 @@ if(typeof document!=='undefined') (()=>{
    resultCard(host,'Extra entries after both skipped',Live.laneScore(f.extension));
    sub(host,'Late passes · '+f.passes+'  /  Missing checkpoints · '+f.missing+'. All amounts include modeled costs.');
   }
+  host.append(el('h2','Late Breakout · automatic review','group-title'));
+  const review=d?.btc_review;
+  if(!review)sub(host,'Waiting for the first review.');
+  else{
+   const age=Math.max(0,Math.floor((d.server_time-review.checked)/60));
+   sub(host,(age>30?'Review delayed · ':'Checked ')+age+' min ago · runs every 15 minutes');
+   resultCard(host,'Recorded Late',Live.laneScore(review.late));
+   resultCard(host,'Last 7 days by opening time',Live.laneScore(review.past_week));
+   sub(host,review.passes+' settled passes, including '+review.blocked+' rejected quotes. '+review.pending+' checkpoints awaiting settlement. Rounds without a checkpoint are excluded.');
+   const a=review.archive;
+   if(a.unavailable)sub(host,'Older quote archive unavailable. Recorded totals are unaffected.');
+   else{
+    resultCard(host,'Additional Late replay · estimated',Live.laneScore(a));
+    sub(host,a.scanned+' archived rounds · '+a.overlap+' already covered · '+a.skipped+' unverified · '+a.passes+' simulated passes');
+    sub(host,'Archive checked every 6 hours. Only settled rounds at least a day old with consistent results across hourly trend assumptions qualify. Estimates stay separate.');
+   }
+  }
   host.append(el('h2','Earlier historical replay','group-title'));
   sub(host,'Use the first Early entry if recorded. Otherwise use Late. One paper trade per round, including losses.');
   const h=d?.hybrid;

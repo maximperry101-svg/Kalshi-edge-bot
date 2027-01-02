@@ -24,6 +24,7 @@ import forward_lab
 import active_round
 import late_breakout
 import btc_study
+import btc_review
 import crypto_breakout
 import opening
 import paper_lab
@@ -33,7 +34,7 @@ import traders
 import candle_context
 from live_feed import LiveFeed, Waiting
 
-BUILD = "20.2"
+BUILD = "20.3"
 HERE = Path(__file__).parent
 PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
           "guide":{"reason":"Starting Edge"}, "history":[]}
@@ -102,7 +103,7 @@ def export(detail, now):
                                       "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout","hybrid","session_study","breakout_preview")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
-    data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now),
+    data.update(fresh=valid, server_time=now, btc_review=btc_review.SNAPSHOT, crypto_breakout=crypto_breakout.snapshots(now),
                 historical_breakout=None, sol_research=None)
     if not valid:
         data["entry_ready"]=False
@@ -475,6 +476,8 @@ def main():
           db_utils.get_db_connection(legacy.DB) as old,
           requests.Session() as session, ThreadPoolExecutor(max_workers=6) as pool):
         engine = Engine(db,old,LiveFeed(session,pool),time.time(),active=True)
+        threading.Thread(target=btc_review.run,args=(baseline.ROUND_DB,legacy.DB+".v18.sqlite3"),
+                         name="btc-review",daemon=True).start()
         threading.Thread(target=engine.candles.run,daemon=True).start()
         print("EDGE prior counts",[(k,v["settled"]) for k,v in engine.archive.items()],flush=True)
         previous = None
