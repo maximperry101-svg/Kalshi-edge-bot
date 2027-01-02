@@ -879,7 +879,19 @@ if(typeof document!=='undefined') (()=>{
   for(const r of rows)resultCard(host,r.asset+' '+r.label,r.score);
  }
  function hybridResults(host,d){
-  host.append(el('h2','BTC hybrid · historical test','group-title'));
+  host.append(el('h2','BTC Hybrid · forward paper test','group-title'));
+  const f=d?.session_study;
+  const fresh=d?.fresh && num(f?.observed) && num(d.server_time) && Math.abs(d.server_time-f.observed)<=8;
+  sub(host,fresh?'Monitoring BTC · results after settlement':'Waiting for verified BTC data');
+  sub(host,'First 5 minutes set the range. Early gets the first chance, then Late. If neither enters, the hybrid keeps checking until close. One simulated entry per round.');
+  if(f){
+   sub(host,f.rounds+' settled rounds · '+f.pending+' awaiting settlement · starts with the first full round after deployment');
+   for(const [k,name] of [['hybrid','BTC Hybrid'],['late','Original Late'],['early','Original Early']])resultCard(host,name,Live.laneScore(f[k]));
+   sub(host,'Compared with Late · trades '+Live.sign(f.hybrid.closed-f.late.closed)+Math.abs(f.hybrid.closed-f.late.closed)+' · '+Live.compactMoney(f.hybrid.pnl-f.late.pnl,true)+' net difference');
+   resultCard(host,'Extra entries after both skipped',Live.laneScore(f.extension));
+   sub(host,'Late passes · '+f.passes+'  /  Missing checkpoints · '+f.missing+'. All amounts include modeled costs.');
+  }
+  host.append(el('h2','Earlier historical replay','group-title'));
   sub(host,'Use the first Early entry if recorded. Otherwise use Late. One paper trade per round, including losses.');
   const h=d?.hybrid;
   if(!h?.rounds){sub(host,'Waiting for settled checkpoint records older than 24 hours.');return;}
@@ -1508,6 +1520,14 @@ if(typeof document!=='undefined') (()=>{
  }
  function renderFavoriteGroups(host,d,now,err,full=false){
   renderPaperGroups(host,Live.favoriteGroups(d,true),Live.splitRounds(d,now,err),full,d,now);
+  if(d?.session_study){
+   const f=d.session_study, h=f.hybrid;
+   const box=el('article','','split-card');
+   box.append(el('strong','BTC Hybrid · paper experiment','split-card-title'));
+   box.append(el('small',h.closed?h.closed+' settled · '+Live.compactMoney(h.pnl,true)+' net · '+pc(h.wins/h.closed)+' wins':'Waiting for first settled paper trade','split-foot'));
+   box.append(el('small','Separate record · see BTC hybrid for the comparison','split-foot'));
+   host.append(box);
+  }
  }
  function splitDashboard(d,now,ok,err){
   const m=Live.splitResults(d),live=Live.splitRounds(d,now,err),host=$('splitBoard');
@@ -1517,7 +1537,7 @@ if(typeof document!=='undefined') (()=>{
   put('feed',status.label);
   put('splitHealth',status.detail+(num(state.checked)?' · '+et(state.checked)+' ET':''));
   syncRoundClocks(live,now);
-  const key=JSON.stringify(['split',m,live]);
+  const key=JSON.stringify(['split',m,live,d?.session_study?.hybrid]);
   if(state.key===key)return;
   state.key=key;
   host.replaceChildren();
@@ -1563,7 +1583,7 @@ if(typeof document!=='undefined') (()=>{
   if(selected==='FAV'){const n=Object.values(Live.splitRounds(d,now,err)).filter(r=>r.fresh).length;put('feed',n?n+'/3 feeds':err?'Paused':'Checking');document.body.dataset.active=n?'yes':'no';}
   for(const id of ['altearlyClock','altlateClock'])if($(id))put(id,altOk?pad(Math.floor(altSecs/60))+':'+pad(altSecs%60):'—:—');
   put('read',ok?'Paper engine online':'Waiting for data','');
-  put('why','Four breakout favorites · BTC hybrid uses historical results only.');
+  put('why','Four favorites · BTC Hybrid tracks new paper results separately.');
   if(ok&&state.market!==t.market){state.market=t.market;state.selected=null;unpin()};
   const favoriteRounds=state.asset==='FAV'&&state.activeTab==='trading'?Live.splitRounds(d,now,err):null;
   if(favoriteRounds)syncRoundClocks(favoriteRounds,now);

@@ -731,3 +731,15 @@ test('rank favorites by modeled net and compare matched history separately',()=>
  review(host,{hybrid:{rounds:2,early,late,hybrid:{closed:2,wins:1,pnl:-.1}}});
  assert.match(host.children.at(-2),/1 additional trades.*−\$0.30/);
 });
+
+test('forward hybrid card separates additional entries from the originals',()=>{
+ const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
+ const code=source.slice(source.indexOf(' function resultCard('),source.indexOf(' function activeRounds('));
+ const el=(tag,text)=>({tag,text,children:[],append(...nodes){this.children.push(...nodes)}});
+ const review=new Function('Live','el','sub','num','pc','color',code+';return hybridResults')(Live,el,(h,t)=>h.append(t),Live.num,Live.pc,Live.color);
+ const host=el('main'), row={closed:1,wins:1,pnl:.2},zero={closed:0,wins:0,pnl:0};
+ review(host,{fresh:true,server_time:100,session_study:{observed:99,rounds:1,pending:0,passes:1,missing:0,late:zero,early:zero,hybrid:row,extension:row}});
+ const body=JSON.stringify(host);
+ assert.match(body,/Monitoring BTC/);assert.match(body,/Extra entries/);assert.match(body,/Late passes · 1/);
+ assert.doesNotMatch(body,/undefined|NaN/);
+});

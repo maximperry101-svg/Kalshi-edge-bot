@@ -23,6 +23,7 @@ import bot11 as baseline
 import forward_lab
 import active_round
 import late_breakout
+import btc_study
 import crypto_breakout
 import opening
 import paper_lab
@@ -32,7 +33,7 @@ import traders
 import candle_context
 from live_feed import LiveFeed, Waiting
 
-BUILD = "20.1"
+BUILD = "20.2"
 HERE = Path(__file__).parent
 PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
           "guide":{"reason":"Starting Edge"}, "history":[]}
@@ -98,7 +99,7 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout","hybrid","breakout_preview")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout","hybrid","session_study","breakout_preview")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now),
@@ -247,6 +248,14 @@ class Engine:
             print("Trial unavailable", type(exc).__name__, flush=True)
         self.active_round = active_round.ActiveRound(db) if active else None
         self.late_breakout = late_breakout.LateBreakout(db,self.style_cutoff) if active else None
+        self.study = None
+        self.session_stats = None
+        if active:
+            try:
+                self.study = btc_study.Study(db)
+                print("BTC session study initialized · aggregate paper only", flush=True)
+            except sqlite3.Error as exc:
+                print("BTC study unavailable",type(exc).__name__,flush=True)
         self.next_final = 0
         self.archive,self.earlier,self.previous_model = historical(old,feed)
         self.model = baseline.training(db)
@@ -272,6 +281,12 @@ class Engine:
         if self.late_breakout:
             try:self.late_breakout.settle(self.feed,now)
             except Exception as exc:print("Late Breakout settlement paused",type(exc).__name__,flush=True)
+        if self.study:
+            try:
+                self.study.settle(self.feed,now)
+                self.session_stats = self.study.report(now)
+            except Exception as exc:
+                print("BTC study settlement delayed",type(exc).__name__,flush=True)
         if self.late_breakout and now >= getattr(self, "next_review", 0):
             self.next_review = now + 900
             try:
@@ -307,6 +322,8 @@ class Engine:
                     if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
         data["active_round"] = self.active_round.report(ticker,book) if self.active_round else None
         data["breakout_lab"] = None
+        data["session_study"] = (dict(self.session_stats, observed=self.study.last)
+                                 if self.study and self.session_stats else None)
         data["hybrid"] = getattr(self, "hybrid", None)
         data["late_breakout"] = self.late_breakout.report(ticker,book) if self.late_breakout else None
         data["breakout_preview"] = None
@@ -371,9 +388,19 @@ class Engine:
             read = dict(read,votes=votes,reason=why,bars=bars)
             reasons = (why,why)
             self.team.confirm.clear()
+        if self.study:
+            try:
+                self.study.observe(tick,self.team.data,book,bars if book else None,
+                                   bool(book and self.entry_ready and clock()-bt<=4 and clock()-at<=4))
+            except Exception as exc:
+                self.study.pending = None
+                self.study.last = None
+                print("BTC study observation skipped",type(exc).__name__,flush=True)
         return self.report(tick,read,reasons,book,clock())
 
     def interrupt(self):
+        if self.study:
+            self.study.pending = None
         self.previous_quote = None
         self.entry_ready = False
         if self.active_round:
