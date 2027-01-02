@@ -53,7 +53,7 @@
  <button id="activeTrading" type="button" aria-pressed="true">Breakout</button>
  <button id="activePerformance" type="button" aria-pressed="false">Results</button>
  <button id="activeHistory" type="button" aria-pressed="false">History</button>
- <button id="activeResearch" type="button" aria-pressed="false">Research</button>
+ <button id="activeResearch" type="button" aria-pressed="false">BTC hybrid</button>
 </div></nav>
 <main class="shell">
 <noscript>This guide needs JavaScript to read the paper trader.</noscript>
@@ -61,11 +61,6 @@
  <div id="splitBoard"></div>
  <p class="split-note">Paper entries only · price conditions do not guarantee a fill · totals after modeled costs</p>
  <p class="split-note" id="splitHealth">Waiting for paper results</p>
- <details id="archivedStudy" class="panel">
-  <summary>Historical research · 6 additional coins</summary>
-  <p class="split-note">Settled archives only · at least 24 hours old · separate from existing records</p>
-  <div id="archiveBoard"></div>
- </details>
 </section>
 <section id="paperAlertPanel" class="panel" aria-label="Completed paper results notifications" style="padding:10px 12px;margin:8px 0">
  <button class="view-btn" id="installEdge" type="button" hidden style="background:#4be3b3;color:#081814;padding:10px 14px;margin:4px 6px 4px 0;border-radius:9px;font-weight:700">Install Edge Bot</button>
@@ -147,79 +142,6 @@
  window.addEventListener('pageshow',()=>{if(panel.open&&heartbeat===null){heartbeat=setInterval(()=>{if(ws&&Date.now()-lastMessage>30000)ws.close();render();},1000);connect();}});
 })();
 </script>
-<details class="panel" id="solFiveResearch" style="padding:12px;margin:8px 0">
- <summary style="font-weight:700;color:#4be3b3">SOL · Five-minute study</summary>
- <p class="sub">Historical paper replay only. No live signals or orders. Import settled five-minute SOL paper receipts at least 24 hours old. Use actual venue-specific costs and settlement outcomes; do not mix different venues.</p>
- <label style="display:block;margin:8px 0">Research archive (.json)<input id="solFiveFile" type="file" accept=".json,application/json" style="display:block;width:100%;margin:8px 0"></label>
- <p id="solFiveStatus" role="status" class="sub">Archive needed — no results yet.</p>
- <div id="solFiveResults" hidden>
-  <div class="split-stats" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
-   <div>Closed <strong id="solFiveCount"></strong></div><div>Win rate <strong id="solFiveRate"></strong></div>
-   <div>Net <strong id="solFiveNet"></strong></div><div>Drawdown <strong id="solFiveDrawdown"></strong></div>
-   <div>Spent <strong id="solFiveSpent"></strong></div><div>Payout <strong id="solFivePayout"></strong></div><div>Profitable / other <strong id="solFiveWL"></strong></div><div>Average net <strong id="solFiveAvg"></strong></div>
-  </div>
-  <label style="display:block;margin:12px 0">Historical records reviewed <input id="solFiveStep" type="range" min="1" max="1" value="1" style="width:100%"></label>
-  <p class="sub" id="solFiveProgress"></p>
- </div>
-</details>
-<script>
-(() => {
-function validatedSolFive(rows,now){
- if(!Array.isArray(rows)||rows.length>10000)throw Error('Expected an archive of up to 10,000 paper receipts.');
- const seen=new Set();
- for(const r of rows){
-  if(!r||r.asset!=='SOL'||r.paper!==true||typeof r.market_id!=='string'||!r.market_id.trim()||seen.has(r.market_id)||
-    ![r.round_open,r.round_close,r.settled_at,r.total_cost_cents,r.payout_cents].every(Number.isSafeInteger)||
-    r.round_open<0||r.round_close-r.round_open!==300||r.settled_at<r.round_close||r.settled_at>now-86400||
-    r.total_cost_cents<=0||r.total_cost_cents>100000000||r.payout_cents<0||r.payout_cents>100000000)
-   throw Error('Only unique, settled SOL five-minute paper receipts at least 24 hours old are accepted.');
-  seen.add(r.market_id);
- }
- return rows.slice().sort((a,b)=>a.settled_at-b.settled_at||a.market_id.localeCompare(b.market_id));
-}
-function solFiveTotals(rows,count){
- let spent=0,payout=0,wins=0,peak=0,drawdown=0;
- for(const r of rows.slice(0,count)){
-  spent+=r.total_cost_cents;payout+=r.payout_cents;
-  if(r.payout_cents>r.total_cost_cents)wins++;
-  peak=Math.max(peak,payout-spent);drawdown=Math.max(drawdown,peak-(payout-spent));
- }
- return {spent,payout,wins,net:payout-spent,drawdown};
-}
-const by=id=>document.getElementById(id), money=n=>(n<0?'−':'')+String.fromCharCode(36)
-+(Math.abs(n)/100).toFixed(2);
-let archive=[];
-const step=by('solFiveStep'),file=by('solFiveFile'),results=by('solFiveResults'),status=by('solFiveStatus');
-function render(){
- const n=Number(step.value),r=solFiveTotals(archive,n);
- by('solFiveCount').textContent=n;
- by('solFiveRate').textContent=(100*r.wins/n).toFixed(1)+'%';
- by('solFiveNet').textContent=money(r.net);
- by('solFiveDrawdown').textContent=money(r.drawdown);
- by('solFiveSpent').textContent=money(r.spent);
- by('solFivePayout').textContent=money(r.payout);
- by('solFiveWL').textContent=r.wins+' / '+(n-r.wins);
- by('solFiveAvg').textContent=money(r.net/n);
- by('solFiveProgress').textContent=n+' of '+archive.length+' completed records reviewed. Historical results only.';
-}
-let selection=0;
-file.addEventListener('change',async()=>{
- const token=++selection;archive=[];results.hidden=true;
- status.textContent='Archive needed — no results yet.';
- if(!file.files[0])return;
- try{
-  if(file.files[0].size>5000000)throw Error('Archive exceeds 5 MB.');
-  const raw=JSON.parse(await file.files[0].text());
-  if(token!==selection)return;
-  archive=validatedSolFive(raw,Math.floor(Date.now()/1000));
-  if(!archive.length){status.textContent='No settled receipts in archive.';return;}
-  step.max=String(archive.length);step.value=String(archive.length);
-  results.hidden=false;status.textContent='Archive loaded locally; not sent to the server.';render();
- }catch(e){if(token===selection){archive=[];status.textContent=e instanceof SyntaxError?'Invalid JSON archive.':e.message;}}
-});
-step.addEventListener('input',render);
-})();
-</script>
 <div id="board">
  <section id="activeRounds" class="panel main-view" aria-label="Breakout paper traders and study records"></section>
  <section id="liveMarket" class="panel market" aria-label="Live Bitcoin market">
@@ -278,7 +200,7 @@ step.addEventListener('input',render);
   <p><b>BTC chart</b> is the default, built-in chart of the current 15-minute market. TradingView remains available as an optional full candlestick chart. BTC target compares sampled spot observations with the contract target. Changing the chart symbol or interval only affects this view. Use BTC chart for the Edge estimate against the contract target, or UP odds for the sampled contract midpoint. These feeds can differ.</p>
   <p><b>UP and DOWN</b> show the current cost to enter one contract at the ask. The bid is the price available to sell. Quotes are sampled and can move before a fill.</p>
   <p><b>BTC estimate</b> is the median of at least three spot sources. Kalshi compares its official final-minute index average with its opening target. Even a fresh estimate can differ. Guide entries stop with 90 seconds left.</p>
-  <p><b>Breakout</b> shows the early and late strict Breakout paper traders for Bitcoin, Ethereum and Solana, with separate records. Results shows strict closed-trade performance; History separates strict, practice and other scored paper records. Research contains comparison trials. None place real orders.</p>
+  <p><b>Breakout</b> shows the early and late strict Breakout paper traders for Bitcoin, Ethereum and Solana, with separate records. Results shows strict closed-trade performance; History separates strict, practice and other scored paper records. BTC hybrid compares settled rounds. None place real orders.</p>
   <p><b>Pullback · scalp.</b> A short dip and recovery must agree with the 20 and 50 exponential moving averages on completed 15-minute candles, short-term relative strength and the contract book. Up to three entries. Exit triggers at +8¢, −12¢ or 60 seconds.</p>
   <p><b>Sweep · swing.</b> Price must move beyond a recent high or low and return inside the range with a confirming book move. The last 30-minute range sets the required overshoot. Up to two entries. Exit triggers at +18¢, −16¢ or five minutes.</p>
   <p><b>Breakout · hold.</b> One entry from minute five until minute ten. Price must clear the opening five-minute range and be on the same side of the target. The buffer is $2, or $5 against the last hourly candle. Hold until the official result.</p>

@@ -545,10 +545,10 @@ test('compact paper card DOM preserves totals, shows distinct paper entries and 
  const render=new Function('Live','el','$','state','document','num','pc','color','cash','cents','dir','put','et','names',code+';return splitDashboard;')
  (Live,el,k=>boxes[k],state,document,num,pc,color,cash,cents,dir,()=>{},String,names);
  render(d,now,true,'');let text=JSON.stringify(boxes.splitBoard);
- assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);assert.match(text,/Per \$1 paper cost: \+\$0\.06/);assert.equal(text.match(/Per \$1 paper cost:/g).length,1);assert.match(text,/Result pending/);
- assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/Recent SOL paper trades/);assert.match(text,/Round samples 3 \/ 15/);assert.match(text,/Current SOL spot estimate/);assert.match(text,/BTC spot \$49,110\.00/);assert.match(text,/ETH spot \$1,501\.00000/);assert.match(text,/SOL spot \$60\.00000/);assert.match(text,/Early · UP · WON/);assert.match(text,/\+\$0.47/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
- assert.equal(boxes.splitBoard.children.length,5);assert.match(text,/Solana minute study/);
- assert.equal(boxes.splitBoard.children[3].tag,'section');assert.match(JSON.stringify(boxes.splitBoard.children[3]),/Solana minute study/);assert.equal(boxes.splitBoard.children[4].tag,'details');assert.equal(boxes.splitBoard.children[4].open,false);
+ assert.match(text,/PAPER UP · OPEN/);assert.match(text,/PAPER DOWN · OPEN/);assert.match(text,/Confirming DOWN/);
+ assert.equal(boxes.splitBoard.children.length,3);assert.doesNotMatch(text,/Solana minute study|Other paper traders/);
+
+ assert.match(text,/Fill 53¢/);assert.match(text,/04:56 left/);assert.match(text,/Paper cost \$0.55 incl. fee/);assert.match(text,/BTC spot \$49,110\.00/);assert.match(text,/ETH spot \$1,501\.00000/);assert.match(text,/SOL spot \$60\.00000/);assert.match(text,/UP ≥ \$49,120\.00/);assert.match(text,/90 closed/);
  const original=boxes.splitBoard.children[0];render(d,now+1,true,'');assert.equal(clockNodes[0].textContent,'04:55 left');assert.equal(boxes.splitBoard.children[0],original);
  render(d,now+10,false,'Offline');text=JSON.stringify(boxes.splitBoard);
  assert.doesNotMatch(text,/PAPER UP · OPEN|49,120\.00|04:56 left/);assert.match(text,/—:— left/);assert.match(text,/BTC spot —/);assert.match(text,/ETH spot —/);assert.match(text,/SOL spot —/);assert.match(text,/Paper status unavailable/);assert.match(text,/90 closed/);
@@ -578,10 +578,10 @@ test('full favorites display four cards, expanded details, and preserves the ori
  const fn=new Function('Live','el','state','num','pc','color','cash','cents','dir','et','names',code+';return renderFavoriteGroups;')
  (Live,el,state,num,pc,color,cash,cents,dir,String,names);
  const host=el('div');fn(host,d,now,'',true);
- assert.equal(host.children.length,5);assert.match(JSON.stringify(host.children[3]),/Solana minute study/);assert.equal(host.children[3].children[1].tag,"article");assert.match(JSON.stringify(host.children[3].children[1]),/Active paper trades/);assert.match(JSON.stringify(host.children[3].children[2]),/SOL Scalper · trade history/);assert.equal(host.children[3].children[3].tag,"details");assert.equal(host.children[3].children[3].open,false);const favorites=host.children.slice(0,3).flatMap(g=>g.children.at(-1).children);
+ assert.equal(host.children.length,3);const favorites=host.children.flatMap(g=>g.children.at(-1).children);
  assert.deepEqual(favorites.map(c=>c.children[0].text),['Early Breakout','Late Breakout','Late Breakout','Early Breakout']);
  assert.equal(favorites[0].children.at(-1).open,true);assert.match(JSON.stringify(favorites[0]),/Full Bitcoin paper history/);
- assert.equal(host.children[4].open,false);assert.match(JSON.stringify(host.children[4]),/Sweep|Pullback/);
+ assert.doesNotMatch(JSON.stringify(host),/Sweep|Pullback|Solana minute study/);
  assert.match(source,/asset:'FAV'/);assert.match(source,/!\['BTC','FAV'\]\.includes\(state.asset\)/);
 });
 
@@ -715,4 +715,19 @@ test('historical $1 normalized paper returns are signed, rounded and never infer
  assert.equal(Live.paperDollarLabel({net:0,cost:.5}),'$0.00');
  assert.equal(Live.paperDollarLabel({cost:.5}),null);
  assert.equal(Live.paperDollarLabel({net:.4,cost:0}),null);
+});
+
+test('rank favorites by modeled net and compare matched history separately',()=>{
+ const {d}=splitPacket();
+ d.styles.lanes.consensus.pnl=-2.89;
+ const source=fs.readFileSync(__dirname+'/../guide.js','utf8');
+ const code=source.slice(source.indexOf(' function resultCard('),source.indexOf(' function activeRounds('));
+ const el=(tag,text)=>({tag,text,children:[],append(...nodes){this.children.push(...nodes)}});
+ const [rank,review]=new Function('Live','el','sub','num','pc','color',code+';return [simpleResults,hybridResults]')(Live,el,(h,t)=>h.append(t),Live.num,Live.pc,Live.color);
+ const host=el('main');rank(host,d);
+ assert.deepEqual(host.children.slice(2).map(c=>c.children[0].children[0].text),['BTC Late','SOL Early','ETH Late','BTC Early']);
+ review(host,d);assert.match(host.children.at(-1),/Waiting for settled/);
+ const late={closed:1,wins:1,pnl:.2}, early={closed:1,wins:0,pnl:-.3};
+ review(host,{hybrid:{rounds:2,early,late,hybrid:{closed:2,wins:1,pnl:-.1}}});
+ assert.match(host.children.at(-2),/1 additional trades.*−\$0.30/);
 });

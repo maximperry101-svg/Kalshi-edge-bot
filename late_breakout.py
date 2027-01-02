@@ -116,3 +116,33 @@ class LateBreakout:
                     early_net=sum(r["early_net"] for r in paired)/10000,
                     late_net=sum(map(net,paired))/10000,
                     paired_trades=sum(r["side"] is not None for r in paired))
+
+
+def compare_history(db, cutoff, now):
+    """Matched checkpoint rounds only. Never place orders or write a third ledger."""
+    rows = db.execute("""
+        SELECT l.side, l.outcome, l.cost, s.id, s.pnl
+        FROM late_breakout_l1 l LEFT JOIN scalps s ON s.id=(
+            SELECT e.id FROM scalps e JOIN styles_v1 v ON v.trade=e.id
+            WHERE e.market=l.market AND e.lane='consensus' AND e.id>?
+            ORDER BY e.id LIMIT 1)
+        WHERE l.outcome IS NOT NULL AND l.closes<=?
+    """, (cutoff, now-86400))
+    groups = dict(early=[], late=[], hybrid=[])
+    rounds = 0
+    for side, outcome, cost, entry, pnl in rows:
+        if entry is not None and pnl is None:
+            continue
+        rounds += 1
+        late = 10000 * int(side == outcome) - cost if side else None
+        if entry is not None:
+            groups["early"].append(pnl)
+        if side:
+            groups["late"].append(late)
+        # Choose by entry presence alone. Never replace a loss or flat result.
+        if entry is not None or side:
+            groups["hybrid"].append(pnl if entry is not None else late)
+    return dict(rounds=rounds, **{
+        key: dict(closed=len(values), wins=sum(v > 0 for v in values), pnl=sum(values)/10000)
+        for key, values in groups.items()
+    })

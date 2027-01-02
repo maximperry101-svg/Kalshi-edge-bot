@@ -17,6 +17,7 @@ import sol_observer
 
 ASSETS = ("ETH", "SOL")
 LANES = ("early", "late")
+FOCUS = {"SOL": ("early",), "ETH": ("late",)}
 REFERENCE = 50000.0  # frozen BTC reference; $2/$5 -> 0.4/1 basis points
 SNAPSHOTS = {}
 LOCK = threading.Lock()
@@ -51,7 +52,8 @@ def signal(history, opened, at, target, spot, hour_move, late):
 
 
 class Pair:
-    def __init__(self, db, asset):
+    def __init__(self, db, asset, *, enabled=LANES):
+        self.enabled = enabled
         if asset not in ASSETS:
             raise ValueError("Unsupported asset")
         self.db, self.asset = db, asset
@@ -101,7 +103,7 @@ class Pair:
             self.pending.clear()
             self.state = dict.fromkeys(LANES,"Confirming fresh quotes")
             return
-        for lane in LANES:
+        for lane in self.enabled:
             self.evaluate(lane,market,opened,closes,at,target,spot,book,bars)
 
     def evaluate(self,lane,market,opened,closes,at,target,spot,book,bars):
@@ -231,13 +233,7 @@ def snapshots(now):
 def run(asset,path):
     # Separate threads, HTTP sessions and persistent ledgers; never call scalps.step or mutate BTC state.
     with db_utils.get_db_connection(path) as db, requests.Session() as session, ThreadPoolExecutor(max_workers=5) as pool:
-        pair=Pair(db,asset)
-        observer=None
-        if asset=="SOL":
-            try:
-                observer=sol_observer.Observer(db)
-            except Exception as exc:
-                print("SOL observer unavailable",type(exc).__name__,flush=True)
+        pair=Pair(db,asset,enabled=FOCUS[asset])
         feed=live_feed.LiveFeed(session,pool,f"KX{asset}15M",spot_sources(asset))
         bars=None
         future=None
@@ -258,22 +254,8 @@ def run(asset,path):
                     next_candle=now+15
                 window,target,at,feeds,book,bt=feed.sample()
                 pair.step(window,target,at,feeds,book,bt,bars,time.time())
-                coverage=None
-                if observer is not None:
-                    try:
-                        observer.observe(window,target,at,feeds,time.time())
-                        if observer.paper_checkpoint(window,target,at,book,bt,time.time()):
-                            print("SOL virtual checkpoint recorded",flush=True)
-                        if observer.scalp_step(window,target,at,book,bt,time.time()):
-                            print("SOL virtual scalp exit recorded",flush=True)
-                        if observer.adaptive_step(window,target,at,book,bt,time.time()):
-                            print("SOL adaptive virtual exit recorded",flush=True)
-                        coverage=observer.progress(window,target,at,time.time())
-                    except Exception as exc:
-                        if now>=next_log: print("SOL observer",type(exc).__name__,flush=True)
                 report=pair.report(window[0],book if bt is not None and 0<=time.time()-bt<=4 else None,
                                    at,statistics.median(feeds.values()),target,window[2],len(feeds),bars)
-                if asset=="SOL": report["research_coverage"]=coverage
             except Exception as exc:
                 pair.interrupt("Checking market data")
                 report=pair.report()
@@ -284,53 +266,12 @@ def run(asset,path):
             if now>=next_log:
                 print("CRYPTO",asset,report["market"],"feeds",report["feeds"],
                       [(k,v["state"],v["closed"]) for k,v in report["lanes"].items()],flush=True)
-                if asset=="SOL" and report.get("research_coverage") is not None:
-                    print("SOL live coverage samples",len(report["research_coverage"]["slots"]),flush=True)
                 next_log=now+30
             # Offset workers and retain existing rate-limit backoff shared across all feeds.
             time.sleep(max(.4,3.4-(time.monotonic()-start)))
 
 
-def research_worker(path):
-    global SOL_RESEARCH
-    while True:
-        try:
-            with db_utils.get_db_connection(path) as db, requests.Session() as session:
-                observer=sol_observer.Observer(db)
-                feed=opening.Quotes(session)
-                while True:
-                    now=time.time()
-                    observer.settle(feed,now)
-                    aggregate=observer.report(now)
-                    count=db.execute("SELECT COUNT(*) FROM sol_minute_v1").fetchone()[0]
-                    aggregate.update(samples_recorded=count, checked_at=now,
-                                     virtual_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_checkpoint_paper_v1").fetchone()[0],
-                                     scalp_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_scalp_v1").fetchone()[0],
-                                     scalp_exits_recorded=db.execute("SELECT COUNT(exited) FROM sol_scalp_v1").fetchone()[0],
-                                     adaptive_entries_recorded=db.execute("SELECT COUNT(*) FROM sol_scalp_adaptive_v1").fetchone()[0],
-                                     adaptive_exits_recorded=db.execute("SELECT COUNT(exited) FROM sol_scalp_adaptive_v1").fetchone()[0])
-                    with LOCK:
-                        SOL_RESEARCH=aggregate
-                    print("SOL observer samples",count,"delayed settled rounds",aggregate["settled_rounds"],
-                          "virtual entries",aggregate["virtual_entries_recorded"],"scalp entries",aggregate["scalp_entries_recorded"],
-                          "scalp exits",aggregate["scalp_exits_recorded"],
-                          "finalized scalp history",sum("evaluated" in r for r in aggregate["scalp_history"]),
-                          "adaptive entries",aggregate["adaptive_entries_recorded"],"adaptive exits",aggregate["adaptive_exits_recorded"],flush=True)
-                    p=aggregate["paired"]
-                    if p["rounds"]>=10:
-                        print("SOL observer delayed aggregate paired",p["rounds"],
-                              "minute5_matches",p["five_matches"],"minute10_matches",p["ten_matches"],
-                              "changed_sides",aggregate["validation"]["five_only"]+aggregate["validation"]["ten_only"],
-                              "daily_groups",len(aggregate["validation"]["days"]),flush=True)
-                    time.sleep(60)
-        except Exception as exc:
-            print("SOL observer retry",type(exc).__name__,flush=True)
-            time.sleep(60)
-
-
 def start(prefix):
-    threading.Thread(target=research_worker,args=(prefix+".sol.breakout.sqlite3",),
-                     daemon=True,name="SOL-minute-observer").start()
     for i,asset in enumerate(ASSETS):
         def worker(asset=asset,delay=i):
             time.sleep(delay)

@@ -20,15 +20,10 @@ import requests
 
 import bot10 as legacy
 import bot11 as baseline
-import context_feed
-import forecast_audit
 import forward_lab
-import ev_shadow
 import active_round
-import breakout_lab
 import late_breakout
 import crypto_breakout
-import historical_breakout
 import opening
 import paper_lab
 import scalps
@@ -37,37 +32,12 @@ import traders
 import candle_context
 from live_feed import LiveFeed, Waiting
 
-BUILD = "20.0"
+BUILD = "20.1"
 HERE = Path(__file__).parent
 PUBLIC = {"mode":"paper", "build":BUILD, "updated":0, "last_tick":{},
           "guide":{"reason":"Starting Edge"}, "history":[]}
-CONTEXT = {}
 FRESH = 8
 INTERVAL = 3.1
-
-
-def background():
-    global CONTEXT
-    while True:
-        try:
-            at = time.time()
-            CONTEXT = dict(context_feed.fetch(at), asof=at)
-        except Exception as exc:
-            CONTEXT = {}
-            print("Context paused",type(exc).__name__,flush=True)
-        time.sleep(300)
-
-
-def context(ticker, now):
-    d = CONTEXT
-    if not 0 <= now-d.get("asof",0) <= 330:
-        return {}
-    h = d.get("hourly",{})
-    lab = d.get("lab",{})
-    if h.get("candle_time") != (int(now//3600)-1)*3600:
-        h = {"state":"waiting"}
-    return dict(hourly=h, lab=dict(state=lab.get("state","waiting"),
-                latest=[r for r in lab.get("latest",[]) if r["ticker"]==ticker]))
 
 
 def historical(db, feed):
@@ -128,12 +98,11 @@ def export(detail, now):
         data = dict(s, opening=opening.SNAPSHOT)
     else:
         data = {k:s.get(k) for k in ("mode","build","updated","last_tick","history","guide",
-                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout","breakout_preview")}
+                                      "scalps","comparison","archive","context","paired","prior_n","forecast_audit","forward","period","styles","dip_test","standings","shadow","entry_ready","active_round","breakout_lab","late_breakout","hybrid","breakout_preview")}
         data["opening"] = {k:opening.SNAPSHOT.get(k) for k in
             ("market","updated","trades","wins","settled","pnl","state","message","guard")}
     data.update(fresh=valid, server_time=now, crypto_breakout=crypto_breakout.snapshots(now),
-                historical_breakout=historical_breakout.read_report(now),
-                sol_research=crypto_breakout.sol_research_snapshot(now))
+                historical_breakout=None, sol_research=None)
     if not valid:
         data["entry_ready"]=False
         data["breakout_preview"]=None
@@ -260,6 +229,7 @@ class H(BaseHTTPRequestHandler):
 class Engine:
     def __init__(self, db, old, feed, now, audit=None, shadow=None, active=False):
         self.shadow = shadow
+        self.focused = active
         self.previous_quote = None
         self.entry_ready = False
         self.db,self.old,self.feed = db,old,feed
@@ -276,7 +246,6 @@ class Engine:
         except Exception as exc:
             print("Trial unavailable", type(exc).__name__, flush=True)
         self.active_round = active_round.ActiveRound(db) if active else None
-        self.breakout_lab = breakout_lab.BreakoutLab(db,self.style_cutoff) if active else None
         self.late_breakout = late_breakout.LateBreakout(db,self.style_cutoff) if active else None
         self.next_final = 0
         self.archive,self.earlier,self.previous_model = historical(old,feed)
@@ -303,6 +272,13 @@ class Engine:
         if self.late_breakout:
             try:self.late_breakout.settle(self.feed,now)
             except Exception as exc:print("Late Breakout settlement paused",type(exc).__name__,flush=True)
+        if self.late_breakout and now >= getattr(self, "next_review", 0):
+            self.next_review = now + 900
+            try:
+                self.hybrid = late_breakout.compare_history(self.db, self.style_cutoff, now)
+            except sqlite3.Error as exc:
+                self.hybrid = None
+                print("BTC comparison unavailable", type(exc).__name__, flush=True)
         self.paired = team.paired(self.db)
         self.style_pairs = team.paired(self.db,self.style_cutoff)
         self.current_pairs = team.paired(self.db,self.cutoff)
@@ -321,7 +297,7 @@ class Engine:
                     prior_n=self.previous_model[2],paired=self.paired,
                     dip=dict(self.archive["dip"],bets=self.earlier["dip"]),
                     history=list(self.team.data) if ticker else [],
-                    context=context(ticker,now),scalps=scalps.report(self.db,ticker,book),
+                    context={},scalps=scalps.report(self.db,ticker,book),
                     forecast_audit=self.audit.snapshot if self.audit is not None else None)
         for key,since,cutoff,pairs in (("period",self.since,self.cutoff,self.current_pairs),
                                        ("styles",self.style_since,self.style_cutoff,self.style_pairs)):
@@ -330,7 +306,8 @@ class Engine:
                 equity=current["equity"],lanes={k:{field:value for field,value in a.items()
                     if field not in ("state","open","entries")} for k,a in current["lanes"].items()})
         data["active_round"] = self.active_round.report(ticker,book) if self.active_round else None
-        data["breakout_lab"] = self.breakout_lab.report() if self.breakout_lab else None
+        data["breakout_lab"] = None
+        data["hybrid"] = getattr(self, "hybrid", None)
         data["late_breakout"] = self.late_breakout.report(ticker,book) if self.late_breakout else None
         data["breakout_preview"] = None
         if ticker and tick.get("opened") is not None and tick.get("btc") is not None:
@@ -377,20 +354,10 @@ class Engine:
                 votes,why = traders.decide(self.team.data,tick,read,bars)
             else:
                 votes,why = dict.fromkeys(traders.RULES),"Waiting for a second fresh quote"
-            if self.active_round:
-                try:
-                    self.active_round.step(tick,self.team.data,read,bars,book,self.entry_ready and clock()-bt<=4)
-                except Exception as exc:
-                    self.active_round.reset()
-                    print("Active rounds paused",type(exc).__name__,flush=True)
+            # Allow only the original BTC breakout. Existing positions still settle.
+            if self.focused:
+                votes = {lane: side if lane == "consensus" else None for lane,side in votes.items()}
             scalps.step(self.db,*window,at,book,votes,tick)
-            if self.breakout_lab:
-                try:
-                    with self.db:
-                        self.breakout_lab.step(tick,self.team.data,book,bars,votes,self.entry_ready and clock()-bt<=4)
-                except Exception as exc:
-                    self.breakout_lab.reset()
-                    print("Breakout research paused",type(exc).__name__,flush=True)
             if self.late_breakout:
                 try:self.late_breakout.step(tick,self.team.data,book,bars,self.entry_ready and clock()-bt<=4)
                 except Exception as exc:
@@ -401,29 +368,9 @@ class Engine:
                     self.shadow.offer(tick,book,votes,self.entry_ready,bt)
                 except Exception as exc:
                     print("EV capture paused",type(exc).__name__,flush=True)
-            if self.lab and self.entry_ready:
-                try:
-                    self.lab.tick(window,target,self.team.recent,read,book)
-                except Exception as exc:
-                    print("Trial paused",type(exc).__name__,flush=True)
-                    self.lab = None
-            # Keep historical research inputs unchanged. Publish only actual votes.
             read = dict(read,votes=votes,reason=why,bars=bars)
             reasons = (why,why)
-            if self.entry_ready and clock()-bt<=4 and read["ready"] and len(self.team.recent)>=12:
-                try:
-                    reasons = self.team.confirm.check(self.db,window,at,tick["fair_up"],book,
-                                                      parts,self.feed.book,clock)
-                except (requests.RequestException, ValueError, KeyError, TypeError, ArithmeticError):
-                    self.team.confirm.clear()
-                    reasons = ("Could not confirm the quote",)*2
-            else:
-                self.team.confirm.clear()
-                if read["ready"]:
-                    reasons = ("Collecting 12 observations",)*2
-        elif self.lab:
-            self.lab.pending.clear()
-            self.lab.state.clear()
+            self.team.confirm.clear()
         return self.report(tick,read,reasons,book,clock())
 
     def interrupt(self):
@@ -431,8 +378,6 @@ class Engine:
         self.entry_ready = False
         if self.active_round:
             self.active_round.reset()
-        if self.breakout_lab:
-            self.breakout_lab.reset()
         if self.late_breakout:
             self.late_breakout.reset()
         opening.quorum = None
@@ -461,6 +406,31 @@ def review():
         time.sleep(60)
 
 
+def finish_archive(path, sol=False):
+    """Drain already recorded contracts, then exit. Never discover or enter rounds."""
+    if not Path(path).is_file():
+        return
+    try:
+        with db_utils.get_db_connection(path) as db, requests.Session() as session:
+            feed = opening.Quotes(session)
+            if sol:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE name='sol_observed_round_v1'").fetchone():
+                    return
+                observer = crypto_breakout.sol_observer.Observer(db)
+                pending = "SELECT 1 FROM sol_observed_round_v1 WHERE outcome IS NULL LIMIT 1"
+            else:
+                opening.initialize(db)
+                pending = "SELECT 1 FROM opening WHERE filled IS NOT NULL AND result IS NULL LIMIT 1"
+            while db.execute(pending).fetchone():
+                if sol:
+                    observer.settle(feed, time.time())
+                else:
+                    opening.resolve(db, feed, time.time())
+                time.sleep(60)
+    except Exception as exc:
+        print("Archive settlement paused", type(exc).__name__, flush=True)
+
+
 def main():
     global PUBLIC
     if legacy.MODE != "paper":
@@ -472,23 +442,12 @@ def main():
         return review()
     print("EDGE",BUILD,"primary paper-only · /guide · /status",flush=True)
     crypto_breakout.start(legacy.DB)
-    threading.Thread(target=opening.run,args=(legacy.DB+".opening.sqlite3",),daemon=True).start()
-    threading.Thread(target=background,daemon=True).start()
-    audit=forecast_audit.Observer()
-    threading.Thread(target=audit.run,args=(baseline.ROUND_DB+".forecast-audit.sqlite3",),daemon=True).start()
+    for suffix, sol in [(".opening.sqlite3", False), (".sol.breakout.sqlite3", True)]:
+        threading.Thread(target=finish_archive, args=(legacy.DB+suffix,sol), daemon=True).start()
     with (db_utils.get_db_connection(baseline.ROUND_DB) as db,
           db_utils.get_db_connection(legacy.DB) as old,
           requests.Session() as session, ThreadPoolExecutor(max_workers=6) as pool):
-        shadow = ev_shadow.Worker()
-        threading.Thread(target=shadow.run,args=(legacy.DB+".v18.sqlite3",),daemon=True).start()
-        engine = Engine(db,old,LiveFeed(session,pool),time.time(),audit=audit,shadow=shadow,active=True)
-        try:
-            from replay_ev import round2
-            print("V18 historical Main hold-only",json.dumps(round2(db)),flush=True)
-            print("V17 baseline closed",[(k,v["closed"],v["pnl"]) for k,v in
-                  scalps.report(db,None,after_id=engine.style_cutoff)["lanes"].items()],flush=True)
-        except Exception as exc:
-            print("Historical comparison unavailable",type(exc).__name__,flush=True)
+        engine = Engine(db,old,LiveFeed(session,pool),time.time(),active=True)
         threading.Thread(target=engine.candles.run,daemon=True).start()
         print("EDGE prior counts",[(k,v["settled"]) for k,v in engine.archive.items()],flush=True)
         previous = None
